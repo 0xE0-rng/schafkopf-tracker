@@ -1,6 +1,7 @@
 package eu.neondrift.schafkopf.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ fun SessionListScreen(
     val viewModel = koinViewModel<SessionListViewModel>()
     val state by viewModel.state.collectAsState()
     var showCreateSheet by remember { mutableStateOf(false) }
+    var editSessionId by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
         topBar = {
@@ -76,7 +78,11 @@ fun SessionListScreen(
                     )
                 }
                 items(state.activeSessions) { summary ->
-                    SessionCard(summary = summary, onClick = { onSessionClick(summary.session.id) })
+                    SessionCard(
+                        summary = summary,
+                        onClick = { onSessionClick(summary.session.id) },
+                        onLongClick = { editSessionId = summary.session.id },
+                    )
                 }
             }
             if (state.finishedSessions.isNotEmpty()) {
@@ -88,7 +94,11 @@ fun SessionListScreen(
                     )
                 }
                 items(state.finishedSessions) { summary ->
-                    SessionCard(summary = summary, onClick = { onSessionClick(summary.session.id) })
+                    SessionCard(
+                        summary = summary,
+                        onClick = { onSessionClick(summary.session.id) },
+                        onLongClick = { editSessionId = summary.session.id },
+                    )
                 }
             }
             item { Spacer(Modifier.height(80.dp)) }
@@ -101,12 +111,21 @@ fun SessionListScreen(
             onDismiss = { showCreateSheet = false },
         )
     }
+
+    editSessionId?.let { sessionId ->
+        SessionEditSheet(
+            sessionId = sessionId,
+            onDismiss = { editSessionId = null },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionCard(
     summary: SessionSummary,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val session = summary.session
     val players = summary.players
@@ -114,7 +133,7 @@ private fun SessionCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

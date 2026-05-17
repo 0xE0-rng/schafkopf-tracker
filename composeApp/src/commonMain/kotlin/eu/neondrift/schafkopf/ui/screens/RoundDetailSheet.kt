@@ -122,13 +122,16 @@ fun RoundDetailSheet(
                 }
             }
 
-            if (round.kontra) {
+            if (round.appliedModifiers.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Kontra")
-                    Text(if (round.re) "Kontra + Re" else "Kontra", fontWeight = FontWeight.Bold)
+                    Text("Multiplikatoren")
+                    Text(
+                        round.appliedModifiers.joinToString(", ") { it.modifierName },
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
 

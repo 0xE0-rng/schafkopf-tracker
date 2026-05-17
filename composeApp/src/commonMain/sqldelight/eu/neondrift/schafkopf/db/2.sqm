@@ -1,0 +1,34 @@
+CREATE TABLE IF NOT EXISTS modifier (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    config_id            INTEGER NOT NULL REFERENCES game_config(id) ON DELETE CASCADE,
+    name                 TEXT NOT NULL,
+    effect_type          TEXT NOT NULL DEFAULT 'MULTIPLY',
+    effect_value         INTEGER NOT NULL DEFAULT 2,
+    display_location     TEXT NOT NULL DEFAULT 'ALWAYS',
+    is_enabled           INTEGER NOT NULL DEFAULT 1,
+    sort_order           INTEGER NOT NULL DEFAULT 0,
+    requires_modifier_id INTEGER REFERENCES modifier(id)
+);
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order)
+SELECT id, 'Klopfen', 'MULTIPLY', 2, 'ALWAYS', klopfen_enabled, 5 FROM game_config;
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order)
+SELECT id, 'Kontra', 'MULTIPLY', 2, 'ALWAYS', kontra_enabled, 10 FROM game_config;
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, requires_modifier_id)
+SELECT gc.id, 'Re', 'MULTIPLY', 2, 'ALWAYS', gc.re_enabled, 20, m.id
+FROM game_config gc
+INNER JOIN modifier m ON m.config_id = gc.id AND m.name = 'Kontra';
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order)
+SELECT id, 'Tout', 'MULTIPLY', 2, 'OVERFLOW', 0, 30 FROM game_config;
+
+CREATE TABLE IF NOT EXISTS round_modifier (
+    round_id        INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    modifier_id     INTEGER NOT NULL,
+    modifier_name   TEXT NOT NULL,
+    effect_type     TEXT NOT NULL,
+    effect_value    INTEGER NOT NULL,
+    PRIMARY KEY (round_id, modifier_id)
+);

@@ -1,8 +1,10 @@
 package eu.neondrift.schafkopf.domain
 
+import eu.neondrift.schafkopf.domain.model.AppliedModifier
 import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import eu.neondrift.schafkopf.domain.model.GameType
+import eu.neondrift.schafkopf.domain.model.ModifierEffectType
 import eu.neondrift.schafkopf.domain.model.RamschContraType
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.Transfer
@@ -16,8 +18,7 @@ sealed class RoundInput {
         val playerIds: List<Long>,
         val result: RoundResult,
         val laufende: Int,
-        val kontra: Boolean,
-        val re: Boolean,
+        val appliedModifiers: List<AppliedModifier> = emptyList(),
     ) : RoundInput()
 
     data class Sie(
@@ -54,7 +55,6 @@ object ScoreCalculator {
     }
 
     private fun calculateSie(input: RoundInput.Sie): RoundCalculation {
-        val config = input.config
         val gameType = input.gameType
         val baseValue = gameType.baseValuePts
         val opponents = input.playerIds.filter { it != input.declarerId }
@@ -78,7 +78,7 @@ object ScoreCalculator {
             value += input.laufende * config.laufendeUnitPts
         }
 
-        // Schneider/Schwarz bonus
+        // Schneider/Schwarz flat bonus
         when (input.result) {
             RoundResult.WIN_SCHNEIDER, RoundResult.LOSS_SCHNEIDER -> {
                 value += config.schneiderBonusPts
@@ -89,9 +89,13 @@ object ScoreCalculator {
             else -> {}
         }
 
-        // Kontra/Re multipliers
-        if (input.kontra) value *= 2
-        if (input.re) value *= 2
+        // Apply modifiers in sort order (multiply/add-flat)
+        for (modifier in input.appliedModifiers) {
+            when (modifier.effectType) {
+                ModifierEffectType.MULTIPLY -> value *= modifier.effectValue
+                ModifierEffectType.ADD_FLAT -> value += modifier.effectValue
+            }
+        }
 
         val isWin = input.result == RoundResult.WIN ||
             input.result == RoundResult.WIN_SCHNEIDER ||
@@ -101,7 +105,6 @@ object ScoreCalculator {
 
         when (gameType.category) {
             GameCategory.SAUSPIEL -> {
-                // 2v2 jeder-gegen-jeden: each declarer exchanges value with each defender
                 val declarers = listOfNotNull(input.declarerId, input.partnerId)
                 val defenders = input.playerIds.filter { it !in declarers }
                 for (d in declarers) {
@@ -117,7 +120,6 @@ object ScoreCalculator {
                 }
             }
             GameCategory.WENZ, GameCategory.GEIER, GameCategory.SOLO, GameCategory.CUSTOM -> {
-                // 1v3: soloist gets/pays value from/to each opponent
                 val opponents = input.playerIds.filter { it != input.declarerId }
                 if (isWin) {
                     payments[input.declarerId] = value * opponents.size
@@ -127,9 +129,7 @@ object ScoreCalculator {
                     for (opp in opponents) payments[opp] = value
                 }
             }
-            GameCategory.RAMSCH -> {
-                // Should not happen in Normal input
-            }
+            GameCategory.RAMSCH -> {}
         }
 
         return RoundCalculation(value, payments)
@@ -142,14 +142,11 @@ object ScoreCalculator {
 
         val others = input.playerIds.filter { it != input.loserId }
 
-        // Jungfrau multiplier
         if (config.ramschJungfrauEnabled && input.jungfrauPlayerIds.isNotEmpty()) {
             if (config.ramschJungfrauStacks) {
-                // 2^n per jungfrau player
                 val n = input.jungfrauPlayerIds.size
                 value *= (1 shl n)
             } else {
-                // ×2 regardless of count
                 value *= 2
             }
         }
@@ -157,7 +154,6 @@ object ScoreCalculator {
         val payments = mutableMapOf<Long, Int>()
 
         if (input.isDurchmarsch) {
-            // Durchmarsch: winner is loserId, others pay them
             val winner = input.loserId
             var winnerTotal = 0
 
@@ -170,7 +166,6 @@ object ScoreCalculator {
                 }
                 RamschContraType.GLOBAL -> {
                     var globalValue = value
-                    // Each contra doubles game value for all
                     val contraCount = input.contraPlayerIds.size
                     repeat(contraCount) { globalValue *= 2 }
                     for (other in others) {
@@ -179,7 +174,6 @@ object ScoreCalculator {
                     }
                 }
                 RamschContraType.PERSONAL -> {
-                    // payment(opponent→winner) = value + (winnerContra) + (opponentContra)
                     val winnerContraBonus = if (winner in input.contraPlayerIds) config.ramschContraBonusPts else 0
                     for (other in others) {
                         val otherContraBonus = if (other in input.contraPlayerIds) config.ramschContraBonusPts else 0
@@ -191,7 +185,6 @@ object ScoreCalculator {
             }
             payments[winner] = winnerTotal
         } else {
-            // Normal Ramsch: loser pays all others
             when (config.ramschContraType) {
                 RamschContraType.NONE -> {
                     var loserTotal = 0
@@ -213,7 +206,6 @@ object ScoreCalculator {
                     payments[input.loserId] = -loserTotal
                 }
                 RamschContraType.PERSONAL -> {
-                    // payment(loser→winner) = value + (loserContra) + (winnerContra)
                     val loserContraBonus = if (input.loserId in input.contraPlayerIds) config.ramschContraBonusPts else 0
                     var loserPays = 0
                     for (other in others) {
@@ -231,7 +223,6 @@ object ScoreCalculator {
     }
 
     fun calculateSettlement(balances: Map<Long, Int>): List<Transfer> {
-        // Greedy algorithm: minimize number of transfers
         val debtors = balances.filter { it.value < 0 }
             .map { Pair(it.key, -it.value) }
             .sortedByDescending { it.second }

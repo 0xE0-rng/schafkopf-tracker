@@ -1,8 +1,8 @@
 package eu.neondrift.schafkopf.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import eu.neondrift.schafkopf.domain.model.Player
 import eu.neondrift.schafkopf.ui.viewmodel.PlayerListViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -48,6 +48,8 @@ fun PlayerListScreen(
     val players by viewModel.players.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<Player?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -66,25 +68,14 @@ fun PlayerListScreen(
                 .padding(horizontal = 16.dp),
         ) {
             items(players) { player ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayerClick(player.id) }
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(player.name, fontWeight = FontWeight.Medium)
-                    val balanceColor = if (player.totalBalancePts >= 0)
-                        MaterialTheme.colorScheme.primary
-                    else
-                        MaterialTheme.colorScheme.error
-                    Text(
-                        "${if (player.totalBalancePts >= 0) "+" else ""}${player.totalBalancePts} Pt",
-                        color = balanceColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                PlayerRow(
+                    player = player,
+                    onClick = { onPlayerClick(player.id) },
+                    onLongClick = {
+                        renameDraft = player.name
+                        renameTarget = player
+                    },
+                )
                 HorizontalDivider()
             }
             item { Spacer(Modifier.height(80.dp)) }
@@ -124,6 +115,63 @@ fun PlayerListScreen(
                     newName = ""
                 }) { Text("Abbrechen") }
             },
+        )
+    }
+
+    renameTarget?.let { player ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Spieler umbenennen") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (renameDraft.isNotBlank()) {
+                            viewModel.renamePlayer(player.id, renameDraft.trim())
+                            renameTarget = null
+                        }
+                    },
+                    enabled = renameDraft.isNotBlank(),
+                ) { Text("Speichern") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Abbrechen") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlayerRow(
+    player: Player,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(player.name, fontWeight = FontWeight.Medium)
+        val balanceColor = if (player.totalBalancePts >= 0)
+            MaterialTheme.colorScheme.primary
+        else
+            MaterialTheme.colorScheme.error
+        Text(
+            "${if (player.totalBalancePts >= 0) "+" else ""}${player.totalBalancePts} Pt",
+            color = balanceColor,
+            fontWeight = FontWeight.Bold,
         )
     }
 }

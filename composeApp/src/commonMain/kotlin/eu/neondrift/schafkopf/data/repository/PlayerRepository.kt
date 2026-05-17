@@ -28,6 +28,18 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
     }
 
+    suspend fun rename(playerId: Long, name: String) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.updatePlayerName(name, playerId)
+    }
+
+    suspend fun getSessionCount(playerId: Long): Long = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectSessionCountByPlayer(playerId).executeAsOne()
+    }
+
+    suspend fun getRoundCount(playerId: Long): Long = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectRoundCountByPlayer(playerId).executeAsOne()
+    }
+
     suspend fun updateBalance(playerId: Long, deltaPts: Int) = withContext(Dispatchers.IO) {
         db.schafkopfQueries.updatePlayerBalance(deltaPts.toLong(), playerId)
     }

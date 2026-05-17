@@ -3,6 +3,9 @@ package eu.neondrift.schafkopf.data
 import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import eu.neondrift.schafkopf.domain.model.GameType
+import eu.neondrift.schafkopf.domain.model.Modifier
+import eu.neondrift.schafkopf.domain.model.ModifierDisplayLocation
+import eu.neondrift.schafkopf.domain.model.ModifierEffectType
 import eu.neondrift.schafkopf.domain.model.RamschContraType
 
 object DefaultRuleset {
@@ -13,8 +16,6 @@ object DefaultRuleset {
         laufendeUnitPts = 10,
         schneiderBonusPts = 10,
         schwarzBonusPts = 10,
-        kontraEnabled = true,
-        reEnabled = true,
         ramschEnabled = true,
         ramschContraType = RamschContraType.NONE,
         ramschContraBonusPts = 0,
@@ -62,43 +63,13 @@ object DefaultRuleset {
         ),
         GameType(
             configId = configId,
-            name = "Wenz Tout",
-            category = GameCategory.WENZ,
-            baseValuePts = 100,
-            minLaufende = 2,
-            isTout = true,
-            isEnabled = true,
-            sortOrder = 4,
-        ),
-        GameType(
-            configId = configId,
-            name = "Geier Tout",
-            category = GameCategory.GEIER,
-            baseValuePts = 100,
-            minLaufende = 2,
-            isTout = true,
-            isEnabled = false,
-            sortOrder = 5,
-        ),
-        GameType(
-            configId = configId,
-            name = "Solo Tout",
-            category = GameCategory.SOLO,
-            baseValuePts = 100,
-            minLaufende = 3,
-            isTout = true,
-            isEnabled = true,
-            sortOrder = 6,
-        ),
-        GameType(
-            configId = configId,
             name = "Sie",
             category = GameCategory.SOLO,
             baseValuePts = 200,
             minLaufende = 0,
             isSie = true,
             isEnabled = true,
-            sortOrder = 7,
+            sortOrder = 4,
         ),
         GameType(
             configId = configId,
@@ -107,7 +78,16 @@ object DefaultRuleset {
             baseValuePts = 10,
             minLaufende = 0,
             isEnabled = true,
-            sortOrder = 8,
+            sortOrder = 5,
         ),
+    )
+
+    // Returns modifiers without requiresModifierId set — caller must link Re→Kontra after inserting.
+    // Use modifiersWithLinks() for fresh installs where IDs are available.
+    fun modifiers(configId: Long): List<Modifier> = listOf(
+        Modifier(configId = configId, name = "Klopfen", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = false, sortOrder = 5),
+        Modifier(configId = configId, name = "Kontra", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 10),
+        Modifier(configId = configId, name = "Re", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 20),
+        Modifier(configId = configId, name = "Tout", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.OVERFLOW, isEnabled = true, sortOrder = 30),
     )
 }

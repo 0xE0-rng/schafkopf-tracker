@@ -27,6 +27,8 @@ import eu.neondrift.schafkopf.ui.screens.RulesetEditorScreen
 import eu.neondrift.schafkopf.ui.screens.RulesetListScreen
 import eu.neondrift.schafkopf.ui.screens.SessionDetailScreen
 import eu.neondrift.schafkopf.ui.screens.SessionListScreen
+import eu.neondrift.schafkopf.ui.screens.SettingsScreen
+import eu.neondrift.schafkopf.ui.screens.YamlViewScreen
 
 @Composable
 fun SchafkopfNavHost() {
@@ -35,8 +37,7 @@ fun SchafkopfNavHost() {
     val currentDestination = navBackStackEntry?.destination
 
     val topLevelRoutes = listOf("sessions", "players", "settings")
-    val showBottomBar = currentDestination?.route in topLevelRoutes ||
-        currentDestination?.hierarchy?.any { it.route in topLevelRoutes } == true
+    val showBottomBar = currentDestination?.hierarchy?.any { it.route in topLevelRoutes } == true
 
     Scaffold(
         bottomBar = {
@@ -118,8 +119,14 @@ fun SchafkopfNavHost() {
                 )
             }
             composable("settings") {
+                SettingsScreen(
+                    onRulesetsClick = { navController.navigate("settings/rulesets") },
+                )
+            }
+            composable("settings/rulesets") {
                 RulesetListScreen(
                     onRulesetClick = { configId -> navController.navigate("settings/rulesets/$configId") },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(
@@ -128,6 +135,17 @@ fun SchafkopfNavHost() {
             ) { backStackEntry ->
                 val configId = backStackEntry.arguments?.getLong("configId") ?: return@composable
                 RulesetEditorScreen(
+                    configId = configId,
+                    onBack = { navController.popBackStack() },
+                    onYamlClick = { navController.navigate("settings/rulesets/$configId/yaml") },
+                )
+            }
+            composable(
+                route = "settings/rulesets/{configId}/yaml",
+                arguments = listOf(navArgument("configId") { type = NavType.LongType }),
+            ) { backStackEntry ->
+                val configId = backStackEntry.arguments?.getLong("configId") ?: return@composable
+                YamlViewScreen(
                     configId = configId,
                     onBack = { navController.popBackStack() },
                 )

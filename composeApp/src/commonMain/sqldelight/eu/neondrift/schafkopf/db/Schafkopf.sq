@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS game_config (
     ramsch_contra_bonus_pts     INTEGER NOT NULL DEFAULT 0,
     ramsch_durchmarsch_threshold INTEGER NOT NULL DEFAULT 120,
     ramsch_jungfrau_enabled     INTEGER NOT NULL DEFAULT 0,
-    ramsch_jungfrau_stacks      INTEGER NOT NULL DEFAULT 0
+    ramsch_jungfrau_stacks      INTEGER NOT NULL DEFAULT 0,
+    klopfen_enabled             INTEGER NOT NULL DEFAULT 0
 );
 
 -- Game types (belong to a config)
@@ -36,6 +37,19 @@ CREATE TABLE IF NOT EXISTS game_type (
     is_sie          INTEGER NOT NULL DEFAULT 0,
     is_enabled      INTEGER NOT NULL DEFAULT 1,
     sort_order      INTEGER NOT NULL DEFAULT 0
+);
+
+-- Configurable modifiers per ruleset (Kontra, Re, Klopfen, Tout, custom)
+CREATE TABLE IF NOT EXISTS modifier (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    config_id            INTEGER NOT NULL REFERENCES game_config(id) ON DELETE CASCADE,
+    name                 TEXT NOT NULL,
+    effect_type          TEXT NOT NULL DEFAULT 'MULTIPLY',
+    effect_value         INTEGER NOT NULL DEFAULT 2,
+    display_location     TEXT NOT NULL DEFAULT 'ALWAYS',
+    is_enabled           INTEGER NOT NULL DEFAULT 1,
+    sort_order           INTEGER NOT NULL DEFAULT 0,
+    requires_modifier_id INTEGER REFERENCES modifier(id)
 );
 
 -- Sessions
@@ -78,10 +92,21 @@ CREATE TABLE IF NOT EXISTS round (
     laufende            INTEGER NOT NULL DEFAULT 0,
     kontra              INTEGER NOT NULL DEFAULT 0,
     re                  INTEGER NOT NULL DEFAULT 0,
+    klopfen             INTEGER NOT NULL DEFAULT 0,
     value_pts           INTEGER NOT NULL,
     note                TEXT NOT NULL DEFAULT '',
     played_at           INTEGER NOT NULL,
     dealer_seat         INTEGER NOT NULL DEFAULT 0
+);
+
+-- Applied modifiers per round
+CREATE TABLE IF NOT EXISTS round_modifier (
+    round_id        INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    modifier_id     INTEGER NOT NULL,
+    modifier_name   TEXT NOT NULL,
+    effect_type     TEXT NOT NULL,
+    effect_value    INTEGER NOT NULL,
+    PRIMARY KEY (round_id, modifier_id)
 );
 
 -- Per-player payments for a round
@@ -122,6 +147,9 @@ INSERT INTO player (name, total_balance_pts, created_at) VALUES (?, 0, ?);
 updatePlayerBalance:
 UPDATE player SET total_balance_pts = total_balance_pts + ? WHERE id = ?;
 
+updatePlayerName:
+UPDATE player SET name = ? WHERE id = ?;
+
 -- =====================
 -- GameConfig queries
 -- =====================
@@ -137,9 +165,9 @@ SELECT * FROM game_config WHERE is_default = 1 LIMIT 1;
 
 insertConfig:
 INSERT INTO game_config (name, is_default, laufende_unit_pts, schneider_bonus_pts, schwarz_bonus_pts,
-    kontra_enabled, re_enabled, ramsch_enabled, ramsch_contra_type, ramsch_contra_bonus_pts,
+    ramsch_enabled, ramsch_contra_type, ramsch_contra_bonus_pts,
     ramsch_durchmarsch_threshold, ramsch_jungfrau_enabled, ramsch_jungfrau_stacks)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateConfig:
 UPDATE game_config SET
@@ -148,8 +176,6 @@ UPDATE game_config SET
     laufende_unit_pts = ?,
     schneider_bonus_pts = ?,
     schwarz_bonus_pts = ?,
-    kontra_enabled = ?,
-    re_enabled = ?,
     ramsch_enabled = ?,
     ramsch_contra_type = ?,
     ramsch_contra_bonus_pts = ?,
@@ -164,6 +190,12 @@ DELETE FROM game_config WHERE id = ?;
 configCount:
 SELECT COUNT(*) FROM game_config;
 
+clearDefaultConfigs:
+UPDATE game_config SET is_default = 0;
+
+setDefaultConfig:
+UPDATE game_config SET is_default = 1 WHERE id = ?;
+
 -- =====================
 -- GameType queries
 -- =====================
@@ -175,8 +207,8 @@ selectEnabledGameTypesByConfig:
 SELECT * FROM game_type WHERE config_id = ? AND is_enabled = 1 ORDER BY sort_order, name;
 
 insertGameType:
-INSERT INTO game_type (config_id, name, category, base_value_pts, min_laufende, is_tout, is_sie, is_enabled, sort_order)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO game_type (config_id, name, category, base_value_pts, min_laufende, is_sie, is_enabled, sort_order)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 updateGameType:
 UPDATE game_type SET
@@ -184,7 +216,6 @@ UPDATE game_type SET
     category = ?,
     base_value_pts = ?,
     min_laufende = ?,
-    is_tout = ?,
     is_sie = ?,
     is_enabled = ?,
     sort_order = ?
@@ -195,6 +226,31 @@ DELETE FROM game_type WHERE id = ?;
 
 updateGameTypeOrder:
 UPDATE game_type SET sort_order = ? WHERE id = ?;
+
+-- =====================
+-- Modifier queries
+-- =====================
+
+selectModifiersByConfig:
+SELECT * FROM modifier WHERE config_id = ? ORDER BY sort_order;
+
+insertModifier:
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, requires_modifier_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+updateModifier:
+UPDATE modifier SET
+    name = ?,
+    effect_type = ?,
+    effect_value = ?,
+    display_location = ?,
+    is_enabled = ?,
+    sort_order = ?,
+    requires_modifier_id = ?
+WHERE id = ?;
+
+deleteModifier:
+DELETE FROM modifier WHERE id = ?;
 
 -- =====================
 -- Session queries
@@ -218,6 +274,12 @@ UPDATE session SET status = 'FINISHED', ended_at = ? WHERE id = ?;
 
 updateDealerSeat:
 UPDATE session SET current_dealer_seat = ? WHERE id = ?;
+
+renameSession:
+UPDATE session SET name = ? WHERE id = ?;
+
+unfinishSession:
+UPDATE session SET status = 'ACTIVE', ended_at = NULL WHERE id = ?;
 
 -- =====================
 -- SessionPlayer queries
@@ -251,14 +313,28 @@ SELECT * FROM round WHERE id = ?;
 
 insertRound:
 INSERT INTO round (session_id, game_type_id, game_type_name, game_category, declarer_id, partner_id,
-    sitting_out_player_id, result, is_durchmarsch, laufende, kontra, re, value_pts, note, played_at, dealer_seat)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    sitting_out_player_id, result, is_durchmarsch, laufende, value_pts, note, played_at, dealer_seat)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteRound:
 DELETE FROM round WHERE id = ?;
 
 lastInsertRowId:
 SELECT last_insert_rowid();
+
+-- =====================
+-- RoundModifier queries
+-- =====================
+
+insertRoundModifier:
+INSERT INTO round_modifier (round_id, modifier_id, modifier_name, effect_type, effect_value)
+VALUES (?, ?, ?, ?, ?);
+
+selectRoundModifiersByRound:
+SELECT * FROM round_modifier WHERE round_id = ?;
+
+deleteRoundModifiersByRound:
+DELETE FROM round_modifier WHERE round_id = ?;
 
 -- =====================
 -- RoundPayment queries
@@ -298,3 +374,19 @@ SELECT * FROM ramsch_jungfrau_player WHERE round_id = ?;
 
 deleteRamschJungfrauPlayersByRound:
 DELETE FROM ramsch_jungfrau_player WHERE round_id = ?;
+
+-- =====================
+-- Additional queries
+-- =====================
+
+selectRoundsByPlayer:
+SELECT r.* FROM round r INNER JOIN round_payment rp ON r.id = rp.round_id WHERE rp.player_id = ?;
+
+selectSessionCountByPlayer:
+SELECT COUNT(DISTINCT sp.session_id) FROM session_player sp WHERE sp.player_id = ?;
+
+selectRoundCountByPlayer:
+SELECT COUNT(*) FROM round_payment WHERE player_id = ?;
+
+countRoundPaymentsForPlayerInSession:
+SELECT COUNT(*) FROM round_payment rp INNER JOIN round r ON rp.round_id = r.id WHERE r.session_id = ? AND rp.player_id = ?;

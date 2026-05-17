@@ -20,4 +20,10 @@ class PlayerListViewModel(
             playerRepository.insert(name)
         }
     }
+
+    fun renamePlayer(id: Long, name: String) {
+        viewModelScope.launch {
+            playerRepository.rename(id, name)
+        }
+    }
 }

@@ -1,15 +1,18 @@
 package eu.neondrift.schafkopf.di
 
 import eu.neondrift.schafkopf.data.DatabaseDriverFactory
+import eu.neondrift.schafkopf.data.repository.ModifierRepository
 import eu.neondrift.schafkopf.data.repository.PlayerRepository
 import eu.neondrift.schafkopf.data.repository.RoundRepository
 import eu.neondrift.schafkopf.data.repository.RulesetRepository
 import eu.neondrift.schafkopf.data.repository.SessionRepository
 import eu.neondrift.schafkopf.db.SchafkopfDatabase
+import eu.neondrift.schafkopf.ui.viewmodel.PlayerDetailViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.PlayerListViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.RecordRoundViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.RulesetEditorViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionDetailViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.SessionEditViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionListViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +27,11 @@ val appModule = module {
     }
 
     single { PlayerRepository(get()) }
+    single { ModifierRepository(get()) }
     single { SessionRepository(get()) }
     single { RoundRepository(get()) }
     single {
-        RulesetRepository(get()).also { repo ->
+        RulesetRepository(get(), get()).also { repo ->
             CoroutineScope(Dispatchers.Default).launch {
                 repo.seedDefaultIfEmpty()
             }
@@ -36,7 +40,9 @@ val appModule = module {
 
     viewModel { SessionListViewModel(get(), get()) }
     viewModel { params -> SessionDetailViewModel(params.get(), get(), get(), get()) }
-    viewModel { params -> RecordRoundViewModel(params.get(), get(), get(), get()) }
+    viewModel { params -> RecordRoundViewModel(params.get(), get(), get(), get(), get(), get()) }
     viewModel { PlayerListViewModel(get()) }
-    viewModel { params -> RulesetEditorViewModel(params.get(), get()) }
+    viewModel { params -> PlayerDetailViewModel(params.get(), get()) }
+    viewModel { params -> RulesetEditorViewModel(params.get(), get(), get()) }
+    viewModel { params -> SessionEditViewModel(params.get(), get(), get()) }
 }

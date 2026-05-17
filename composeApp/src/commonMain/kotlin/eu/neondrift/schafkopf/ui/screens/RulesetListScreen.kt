@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -51,6 +52,7 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun RulesetListScreen(
     onRulesetClick: (Long) -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val rulesetRepository = koinInject<RulesetRepository>()
     val scope = rememberCoroutineScope()
@@ -60,7 +62,16 @@ fun RulesetListScreen(
     var deleteCandidate by remember { mutableStateOf<GameConfig?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Regelsätze") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Regelsätze") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {

@@ -42,8 +42,6 @@ data class GameConfig(
     val laufendeUnitPts: Int = 10,
     val schneiderBonusPts: Int = 10,
     val schwarzBonusPts: Int = 10,
-    val kontraEnabled: Boolean = true,
-    val reEnabled: Boolean = true,
     val ramschEnabled: Boolean = true,
     val ramschContraType: RamschContraType = RamschContraType.NONE,
     val ramschContraBonusPts: Int = 0,
@@ -54,6 +52,29 @@ data class GameConfig(
 
 enum class RamschContraType { NONE, GLOBAL, PERSONAL }
 
+enum class ModifierEffectType { MULTIPLY, ADD_FLAT }
+
+enum class ModifierDisplayLocation { ALWAYS, OVERFLOW }
+
+data class Modifier(
+    val id: Long = 0,
+    val configId: Long,
+    val name: String,
+    val effectType: ModifierEffectType = ModifierEffectType.MULTIPLY,
+    val effectValue: Int = 2,
+    val displayLocation: ModifierDisplayLocation = ModifierDisplayLocation.ALWAYS,
+    val isEnabled: Boolean = true,
+    val sortOrder: Int = 0,
+    val requiresModifierId: Long? = null,
+)
+
+data class AppliedModifier(
+    val modifierId: Long,
+    val modifierName: String,
+    val effectType: ModifierEffectType,
+    val effectValue: Int,
+)
+
 data class GameType(
     val id: Long = 0,
     val configId: Long,
@@ -61,7 +82,6 @@ data class GameType(
     val category: GameCategory,
     val baseValuePts: Int,
     val minLaufende: Int = 3,
-    val isTout: Boolean = false,
     val isSie: Boolean = false,
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
@@ -88,8 +108,7 @@ data class Round(
     val result: RoundResult,
     val isDurchmarsch: Boolean = false,
     val laufende: Int = 0,
-    val kontra: Boolean = false,
-    val re: Boolean = false,
+    val appliedModifiers: List<AppliedModifier> = emptyList(),
     val valuePts: Int,
     val note: String = "",
     val playedAt: Instant = Clock.System.now(),

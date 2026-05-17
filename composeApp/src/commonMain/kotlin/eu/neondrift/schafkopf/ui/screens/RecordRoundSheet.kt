@@ -12,17 +12,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -43,12 +44,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameType
+import eu.neondrift.schafkopf.domain.model.Modifier as SchafkopfModifier
+import eu.neondrift.schafkopf.domain.model.ModifierDisplayLocation
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
 import eu.neondrift.schafkopf.ui.viewmodel.RecordRoundStep
@@ -66,8 +72,11 @@ fun RecordRoundSheet(
     val state by viewModel.state.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    LaunchedEffect(state.isSaved) {
-        if (state.isSaved) onDismiss()
+    LaunchedEffect(Unit) {
+        viewModel.reset()
+        viewModel.state.collect { s ->
+            if (s.isSaved) onDismiss()
+        }
     }
 
     ModalBottomSheet(
@@ -79,7 +88,6 @@ fun RecordRoundSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 32.dp),
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -129,16 +137,13 @@ fun RecordRoundSheet(
                         players = state.playingPlayers,
                         result = state.result,
                         laufende = state.laufende,
-                        kontra = state.kontra,
-                        re = state.re,
+                        modifiers = state.modifiers,
+                        appliedModifierIds = state.appliedModifierIds,
                         minLaufende = state.selectedGameType?.minLaufende ?: 3,
-                        kontraEnabled = state.config?.kontraEnabled ?: true,
-                        reEnabled = state.config?.reEnabled ?: true,
                         previewValuePts = state.previewValuePts,
                         onSelectResult = viewModel::selectResult,
                         onSetLaufende = viewModel::setLaufende,
-                        onToggleKontra = viewModel::toggleKontra,
-                        onToggleRe = viewModel::toggleRe,
+                        onToggleModifier = viewModel::toggleModifier,
                         onConfirm = viewModel::confirm,
                     )
                     RecordRoundStep.RamschResultStep -> RamschResultStepContent(
@@ -266,12 +271,10 @@ private fun DeclarerStepContent(
                 colors = if (isSelected)
                     ButtonDefaults.buttonColors()
                 else
-                    ButtonDefaults.outlinedButtonColors().let {
-                        ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                    },
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(player.playerName)
@@ -289,20 +292,21 @@ private fun ResultStepContent(
     players: List<SessionPlayer>,
     result: RoundResult?,
     laufende: Int,
-    kontra: Boolean,
-    re: Boolean,
+    modifiers: List<SchafkopfModifier>,
+    appliedModifierIds: Set<Long>,
     minLaufende: Int,
-    kontraEnabled: Boolean,
-    reEnabled: Boolean,
     previewValuePts: Int,
     onSelectResult: (RoundResult) -> Unit,
     onSetLaufende: (Int) -> Unit,
-    onToggleKontra: () -> Unit,
-    onToggleRe: () -> Unit,
+    onToggleModifier: (Long) -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val alwaysModifiers = modifiers.filter { it.displayLocation == ModifierDisplayLocation.ALWAYS }
+    val overflowModifiers = modifiers.filter { it.displayLocation == ModifierDisplayLocation.OVERFLOW }
+    var showOverflow by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Win/Loss segmented button
+        // Win/Loss
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             SegmentedButton(
                 selected = result == RoundResult.WIN || result == RoundResult.WIN_SCHNEIDER || result == RoundResult.WIN_SCHWARZ,
@@ -316,10 +320,10 @@ private fun ResultStepContent(
             ) { Text("Verloren") }
         }
 
-        // Schneider/Schwarz
+        // Schneider/Schwarz chips + overflow menu
         if (result != null) {
             val isWin = result == RoundResult.WIN || result == RoundResult.WIN_SCHNEIDER || result == RoundResult.WIN_SCHWARZ
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = result == (if (isWin) RoundResult.WIN_SCHNEIDER else RoundResult.LOSS_SCHNEIDER) ||
                         result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
@@ -349,6 +353,36 @@ private fun ResultStepContent(
                     },
                     label = { Text("Schwarz") },
                 )
+                if (overflowModifiers.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Weitere Modifikatoren")
+                        }
+                        DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                            overflowModifiers.forEach { mod ->
+                                val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(mod.name)
+                                            Checkbox(
+                                                checked = mod.id in appliedModifierIds,
+                                                onCheckedChange = null,
+                                                enabled = requirementMet,
+                                            )
+                                        }
+                                    },
+                                    onClick = { if (requirementMet) onToggleModifier(mod.id) },
+                                    enabled = requirementMet,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -370,24 +404,20 @@ private fun ResultStepContent(
             }
         }
 
-        // Kontra/Re
-        if (kontraEnabled) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Kontra")
-                Switch(checked = kontra, onCheckedChange = { onToggleKontra() })
-            }
-            if (reEnabled && kontra) {
+        // ALWAYS modifiers (Kontra, Re, Klopfen, etc.)
+        alwaysModifiers.forEach { mod ->
+            val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
+            if (requirementMet) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Re")
-                    Switch(checked = re, onCheckedChange = { onToggleRe() })
+                    Text(mod.name)
+                    Switch(
+                        checked = mod.id in appliedModifierIds,
+                        onCheckedChange = { onToggleModifier(mod.id) },
+                    )
                 }
             }
         }

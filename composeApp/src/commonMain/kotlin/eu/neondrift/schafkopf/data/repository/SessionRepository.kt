@@ -102,6 +102,18 @@ class SessionRepository(private val db: SchafkopfDatabase) {
         )
     }
 
+    suspend fun rename(sessionId: Long, name: String) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.renameSession(name, sessionId)
+    }
+
+    suspend fun unfinish(sessionId: Long) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.unfinishSession(sessionId)
+    }
+
+    suspend fun countRoundPaymentsForPlayerInSession(sessionId: Long, playerId: Long): Long = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.countRoundPaymentsForPlayerInSession(sessionId, playerId).executeAsOne()
+    }
+
     suspend fun updateDealerSeat(sessionId: Long, dealerSeat: Int) = withContext(Dispatchers.IO) {
         db.schafkopfQueries.updateDealerSeat(dealerSeat.toLong(), sessionId)
     }

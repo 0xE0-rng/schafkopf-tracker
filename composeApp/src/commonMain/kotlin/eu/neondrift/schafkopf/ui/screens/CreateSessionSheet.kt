@@ -42,6 +42,11 @@ import eu.neondrift.schafkopf.domain.model.Player
 import eu.neondrift.schafkopf.ui.viewmodel.PlayerListViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionListViewModel
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Month
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -57,7 +62,7 @@ fun CreateSessionSheet(
     val playerListVm = koinViewModel<PlayerListViewModel>()
     val allPlayers by playerListVm.players.collectAsState()
 
-    var sessionName by remember { mutableStateOf("") }
+    var sessionName by remember { mutableStateOf(defaultSessionName()) }
     var configs by remember { mutableStateOf<List<GameConfig>>(emptyList()) }
     var selectedConfig by remember { mutableStateOf<GameConfig?>(null) }
     var configDropdownExpanded by remember { mutableStateOf(false) }
@@ -180,7 +185,7 @@ fun CreateSessionSheet(
                         .filter { it.id in selectedPlayerIds }
                         .map { it.name }
                     viewModel.createSession(
-                        name = sessionName.ifBlank { "Schafkopf-Runde" },
+                        name = sessionName.ifBlank { defaultSessionName() },
                         gameConfigId = config.id,
                         playerIds = selectedPlayerIds.toList(),
                         playerNames = names,
@@ -188,10 +193,42 @@ fun CreateSessionSheet(
                     scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = sessionName.isNotBlank() && selectedConfig != null && selectedPlayerIds.size >= 4,
+                enabled = selectedConfig != null && selectedPlayerIds.size >= 4,
             ) {
                 Text("Session starten")
             }
         }
     }
+}
+
+private fun defaultSessionName(): String {
+    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+    val day = when (now.dayOfWeek) {
+        DayOfWeek.MONDAY -> "Montag"
+        DayOfWeek.TUESDAY -> "Dienstag"
+        DayOfWeek.WEDNESDAY -> "Mittwoch"
+        DayOfWeek.THURSDAY -> "Donnerstag"
+        DayOfWeek.FRIDAY -> "Freitag"
+        DayOfWeek.SATURDAY -> "Samstag"
+        DayOfWeek.SUNDAY -> "Sonntag"
+        else -> now.dayOfWeek.name
+    }
+    val month = when (now.month) {
+        Month.JANUARY -> "Januar"
+        Month.FEBRUARY -> "Februar"
+        Month.MARCH -> "März"
+        Month.APRIL -> "April"
+        Month.MAY -> "Mai"
+        Month.JUNE -> "Juni"
+        Month.JULY -> "Juli"
+        Month.AUGUST -> "August"
+        Month.SEPTEMBER -> "September"
+        Month.OCTOBER -> "Oktober"
+        Month.NOVEMBER -> "November"
+        Month.DECEMBER -> "Dezember"
+        else -> now.month.name
+    }
+    val hour = now.hour.toString().padStart(2, '0')
+    val minute = now.minute.toString().padStart(2, '0')
+    return "$day, ${now.dayOfMonth}. $month ${now.year} $hour:$minute"
 }

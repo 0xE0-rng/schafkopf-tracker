@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-class RulesetRepository(private val db: SchafkopfDatabase) {
+class RulesetRepository(
+    private val db: SchafkopfDatabase,
+    private val modifierRepository: ModifierRepository,
+) {
 
     fun observeAll(): Flow<List<GameConfig>> =
         db.schafkopfQueries.selectAllConfigs()
@@ -36,8 +39,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
             laufende_unit_pts = config.laufendeUnitPts.toLong(),
             schneider_bonus_pts = config.schneiderBonusPts.toLong(),
             schwarz_bonus_pts = config.schwarzBonusPts.toLong(),
-            kontra_enabled = if (config.kontraEnabled) 1L else 0L,
-            re_enabled = if (config.reEnabled) 1L else 0L,
             ramsch_enabled = if (config.ramschEnabled) 1L else 0L,
             ramsch_contra_type = config.ramschContraType.name,
             ramsch_contra_bonus_pts = config.ramschContraBonusPts.toLong(),
@@ -55,8 +56,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
             laufende_unit_pts = config.laufendeUnitPts.toLong(),
             schneider_bonus_pts = config.schneiderBonusPts.toLong(),
             schwarz_bonus_pts = config.schwarzBonusPts.toLong(),
-            kontra_enabled = if (config.kontraEnabled) 1L else 0L,
-            re_enabled = if (config.reEnabled) 1L else 0L,
             ramsch_enabled = if (config.ramschEnabled) 1L else 0L,
             ramsch_contra_type = config.ramschContraType.name,
             ramsch_contra_bonus_pts = config.ramschContraBonusPts.toLong(),
@@ -86,7 +85,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
             category = gameType.category.name,
             base_value_pts = gameType.baseValuePts.toLong(),
             min_laufende = gameType.minLaufende.toLong(),
-            is_tout = if (gameType.isTout) 1L else 0L,
             is_sie = if (gameType.isSie) 1L else 0L,
             is_enabled = if (gameType.isEnabled) 1L else 0L,
             sort_order = gameType.sortOrder.toLong(),
@@ -100,7 +98,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
             category = gameType.category.name,
             base_value_pts = gameType.baseValuePts.toLong(),
             min_laufende = gameType.minLaufende.toLong(),
-            is_tout = if (gameType.isTout) 1L else 0L,
             is_sie = if (gameType.isSie) 1L else 0L,
             is_enabled = if (gameType.isEnabled) 1L else 0L,
             sort_order = gameType.sortOrder.toLong(),
@@ -112,11 +109,17 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
         db.schafkopfQueries.deleteGameType(id)
     }
 
+    suspend fun setAsDefault(id: Long) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.clearDefaultConfigs()
+        db.schafkopfQueries.setDefaultConfig(id)
+    }
+
     suspend fun seedDefaultIfEmpty() = withContext(Dispatchers.IO) {
         val count = db.schafkopfQueries.configCount().executeAsOne()
         if (count == 0L) {
             val configId = insert(DefaultRuleset.config)
             DefaultRuleset.gameTypes(configId).forEach { insertGameType(it) }
+            DefaultRuleset.modifiers(configId).forEach { modifierRepository.insert(it) }
         }
     }
 
@@ -127,8 +130,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
         laufendeUnitPts = laufende_unit_pts.toInt(),
         schneiderBonusPts = schneider_bonus_pts.toInt(),
         schwarzBonusPts = schwarz_bonus_pts.toInt(),
-        kontraEnabled = kontra_enabled != 0L,
-        reEnabled = re_enabled != 0L,
         ramschEnabled = ramsch_enabled != 0L,
         ramschContraType = runCatching { RamschContraType.valueOf(ramsch_contra_type) }.getOrDefault(RamschContraType.NONE),
         ramschContraBonusPts = ramsch_contra_bonus_pts.toInt(),
@@ -144,7 +145,6 @@ class RulesetRepository(private val db: SchafkopfDatabase) {
         category = runCatching { GameCategory.valueOf(category) }.getOrDefault(GameCategory.CUSTOM),
         baseValuePts = base_value_pts.toInt(),
         minLaufende = min_laufende.toInt(),
-        isTout = is_tout != 0L,
         isSie = is_sie != 0L,
         isEnabled = is_enabled != 0L,
         sortOrder = sort_order.toInt(),
