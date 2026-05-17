@@ -211,7 +211,7 @@ fun SessionDetailScreen(
             // Round history
             if (state.rounds.isNotEmpty()) {
                 item {
-                    Text("Runden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                    Text("Spiele", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 }
                 items(state.rounds) { roundSummary ->
                     val round = roundSummary.round
@@ -228,12 +228,28 @@ fun SessionDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(round.gameTypeName, fontWeight = FontWeight.SemiBold)
                                 val declarer = state.players.find { it.playerId == round.declarerId }
-                                if (declarer != null) {
+                                val partner = state.players.find { it.playerId == round.partnerId }
+                                val playerLabel = when {
+                                    declarer != null && partner != null -> "${declarer.playerName} + ${partner.playerName}"
+                                    declarer != null -> declarer.playerName
+                                    else -> null
+                                }
+                                if (playerLabel != null) {
                                     Text(
-                                        declarer.playerName,
+                                        playerLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (round.appliedModifiers.isNotEmpty()) {
+                                    val icons = round.appliedModifiers.mapNotNull { m -> m.modifierIcon.takeIf { it.isNotEmpty() } }
+                                    val names = round.appliedModifiers.map { it.modifierName }
+                                    val label = if (icons.size == round.appliedModifiers.size) icons.joinToString(" ") else names.joinToString(", ")
+                                    Text(
+                                        label,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

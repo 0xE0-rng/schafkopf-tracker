@@ -66,6 +66,7 @@ data class Modifier(
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
     val requiresModifierId: Long? = null,
+    val icon: String = "",
 )
 
 data class AppliedModifier(
@@ -73,6 +74,7 @@ data class AppliedModifier(
     val modifierName: String,
     val effectType: ModifierEffectType,
     val effectValue: Int,
+    val modifierIcon: String = "",
 )
 
 data class GameType(

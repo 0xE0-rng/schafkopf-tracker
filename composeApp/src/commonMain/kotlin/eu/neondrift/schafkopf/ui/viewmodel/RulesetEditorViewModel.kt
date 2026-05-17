@@ -147,6 +147,7 @@ class RulesetEditorViewModel(
             sb.appendLine("modifiers:")
             for (m in s.modifiers) {
                 sb.appendLine("  - name: ${m.name}")
+                if (m.icon.isNotEmpty()) sb.appendLine("    icon: ${m.icon}")
                 sb.appendLine("    effect: ${m.effectType.name.lowercase()}(${m.effectValue})")
                 sb.appendLine("    display: ${m.displayLocation.name.lowercase()}")
                 sb.appendLine("    enabled: ${m.isEnabled}")

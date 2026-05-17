@@ -79,6 +79,7 @@ class RoundRepository(private val db: SchafkopfDatabase) {
                 modifier_name = m.modifierName,
                 effect_type = m.effectType.name,
                 effect_value = m.effectValue.toLong(),
+                icon = m.modifierIcon,
             )
         }
 

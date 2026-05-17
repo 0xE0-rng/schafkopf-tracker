@@ -1,0 +1,7 @@
+ALTER TABLE modifier ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE round_modifier ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+
+UPDATE modifier SET icon = '🤜' WHERE name = 'Klopfen';
+UPDATE modifier SET icon = '⚔️' WHERE name = 'Kontra';
+UPDATE modifier SET icon = '🔄' WHERE name = 'Re';
+UPDATE modifier SET icon = '🃏' WHERE name = 'Tout';

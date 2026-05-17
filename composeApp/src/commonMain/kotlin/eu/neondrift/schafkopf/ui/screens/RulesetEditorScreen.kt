@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -311,21 +313,26 @@ private fun ModifierRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(item.name, fontWeight = FontWeight.Medium)
-            val effectLabel = when (item.effectType) {
-                ModifierEffectType.MULTIPLY -> "×${item.effectValue}"
-                ModifierEffectType.ADD_FLAT -> "+${item.effectValue} Pt"
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            if (item.icon.isNotEmpty()) {
+                Text(item.icon, style = MaterialTheme.typography.titleMedium)
             }
-            val locationLabel = when (item.displayLocation) {
-                ModifierDisplayLocation.ALWAYS -> "immer sichtbar"
-                ModifierDisplayLocation.OVERFLOW -> "im ···-Menü"
+            Column {
+                Text(item.name, fontWeight = FontWeight.Medium)
+                val effectLabel = when (item.effectType) {
+                    ModifierEffectType.MULTIPLY -> "×${item.effectValue}"
+                    ModifierEffectType.ADD_FLAT -> "+${item.effectValue} Pt"
+                }
+                val locationLabel = when (item.displayLocation) {
+                    ModifierDisplayLocation.ALWAYS -> "immer sichtbar"
+                    ModifierDisplayLocation.OVERFLOW -> "im ···-Menü"
+                }
+                Text(
+                    "$effectLabel · $locationLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                "$effectLabel · $locationLabel",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         Switch(checked = item.isEnabled, onCheckedChange = onToggle)
     }
@@ -342,6 +349,7 @@ private fun ModifierDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(item?.name ?: "") }
+    var icon by remember { mutableStateOf(item?.icon ?: "") }
     var effectType by remember { mutableStateOf(item?.effectType ?: ModifierEffectType.MULTIPLY) }
     var effectValue by remember { mutableStateOf((item?.effectValue ?: 2).toString()) }
     var displayLocation by remember { mutableStateOf(item?.displayLocation ?: ModifierDisplayLocation.ALWAYS) }
@@ -365,12 +373,37 @@ private fun ModifierDialog(
         title = { Text(if (item == null) "Multiplikator hinzufügen" else "Multiplikator bearbeiten") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = icon,
+                        onValueChange = { if (it.length <= 2) icon = it },
+                        label = { Text("Icon") },
+                        modifier = Modifier.weight(0.25f),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Name") },
+                        modifier = Modifier.weight(0.75f),
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val suggestions = listOf("🤜","⚔️","🔄","🃏","⚡","🔥","💥","👑","🏆","💎","🎯","🎲","🔔","🚀","⭐","🌟","♠️","♥️","♦️","♣️","🎪","🎵","🤚","✊","🎴")
+                    items(suggestions.size) { i ->
+                        val emoji = suggestions[i]
+                        FilterChip(
+                            selected = icon == emoji,
+                            onClick = { icon = emoji },
+                            label = { Text(emoji) },
+                        )
+                    }
+                }
                 ExposedDropdownMenuBox(expanded = effectExpanded, onExpandedChange = { effectExpanded = it }) {
                     OutlinedTextField(
                         value = if (effectType == ModifierEffectType.MULTIPLY) "Multiplizieren (×)" else "Addieren (+)",
@@ -431,6 +464,7 @@ private fun ModifierDialog(
                     onConfirm(
                         (item ?: SchafkopfModifier(configId = configId, name = name, sortOrder = 99)).copy(
                             name = name,
+                            icon = icon,
                             effectType = effectType,
                             effectValue = value,
                             displayLocation = displayLocation,

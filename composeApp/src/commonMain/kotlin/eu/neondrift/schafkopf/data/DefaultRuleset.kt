@@ -83,11 +83,10 @@ object DefaultRuleset {
     )
 
     // Returns modifiers without requiresModifierId set — caller must link Re→Kontra after inserting.
-    // Use modifiersWithLinks() for fresh installs where IDs are available.
     fun modifiers(configId: Long): List<Modifier> = listOf(
-        Modifier(configId = configId, name = "Klopfen", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = false, sortOrder = 5),
-        Modifier(configId = configId, name = "Kontra", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 10),
-        Modifier(configId = configId, name = "Re", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 20),
-        Modifier(configId = configId, name = "Tout", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.OVERFLOW, isEnabled = true, sortOrder = 30),
+        Modifier(configId = configId, name = "Klopfen", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = false, sortOrder = 5, icon = "🤜"),
+        Modifier(configId = configId, name = "Kontra", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 10, icon = "⚔️"),
+        Modifier(configId = configId, name = "Re", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 20, icon = "🔄"),
+        Modifier(configId = configId, name = "Tout", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.OVERFLOW, isEnabled = true, sortOrder = 30, icon = "🃏"),
     )
 }

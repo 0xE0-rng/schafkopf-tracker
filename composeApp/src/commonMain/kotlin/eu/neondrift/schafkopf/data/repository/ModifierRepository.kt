@@ -24,6 +24,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
             is_enabled = if (modifier.isEnabled) 1L else 0L,
             sort_order = modifier.sortOrder.toLong(),
             requires_modifier_id = modifier.requiresModifierId,
+            icon = modifier.icon,
         )
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
     }
@@ -37,6 +38,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
             is_enabled = if (modifier.isEnabled) 1L else 0L,
             sort_order = modifier.sortOrder.toLong(),
             requires_modifier_id = modifier.requiresModifierId,
+            icon = modifier.icon,
             id = modifier.id,
         )
     }
@@ -53,6 +55,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
                 modifier_name = m.modifierName,
                 effect_type = m.effectType.name,
                 effect_value = m.effectValue.toLong(),
+                icon = m.modifierIcon,
             )
         }
     }
@@ -64,6 +67,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
                 modifierName = it.modifier_name,
                 effectType = runCatching { ModifierEffectType.valueOf(it.effect_type) }.getOrDefault(ModifierEffectType.MULTIPLY),
                 effectValue = it.effect_value.toInt(),
+                modifierIcon = it.icon,
             )
         }
     }
@@ -78,5 +82,6 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
         isEnabled = is_enabled != 0L,
         sortOrder = sort_order.toInt(),
         requiresModifierId = requires_modifier_id,
+        icon = icon,
     )
 }

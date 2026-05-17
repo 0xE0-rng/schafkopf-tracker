@@ -57,7 +57,7 @@ data class RecordRoundState(
         modifiers
             .filter { it.id in appliedModifierIds }
             .sortedBy { it.sortOrder }
-            .map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue) }
+            .map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue, it.icon) }
 }
 
 class RecordRoundViewModel(
