@@ -1,12 +1,13 @@
 package eu.neondrift.schafkopf.domain.model
 
-import java.time.Instant
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 
 data class Player(
     val id: Long = 0,
     val name: String,
     val totalBalanceCents: Int = 0,
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant = Clock.System.now(),
 )
 
 data class Session(
@@ -14,7 +15,7 @@ data class Session(
     val name: String,
     val gameConfigId: Long,
     val status: SessionStatus = SessionStatus.ACTIVE,
-    val startedAt: Instant = Instant.now(),
+    val startedAt: Instant = Clock.System.now(),
     val endedAt: Instant? = null,
 )
 
@@ -24,7 +25,7 @@ data class SessionPlayer(
     val sessionId: Long,
     val playerId: Long,
     val playerName: String,
-    val joinedAt: Instant = Instant.now(),
+    val joinedAt: Instant = Clock.System.now(),
     val leftAt: Instant? = null,
     val balanceCents: Int = 0,
 )
@@ -37,6 +38,7 @@ data class GameConfig(
     val laufendeValueCents: Int = 10,
     val schneiderBonusCents: Int = 10,
     val schwarzBonusCents: Int = 10,
+    val kontraEnabled: Boolean = true,
 )
 
 data class GameType(
@@ -48,7 +50,6 @@ data class GameType(
     val minLaufende: Int,
     val isTout: Boolean = false,
     val isSie: Boolean = false,
-    val playerCount: Int = 4,
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
 )
@@ -75,7 +76,7 @@ data class Round(
     val re: Boolean = false,
     val valueCents: Int,
     val payments: List<RoundPayment> = emptyList(),
-    val playedAt: Instant = Instant.now(),
+    val playedAt: Instant = Clock.System.now(),
     val note: String = "",
 )
 

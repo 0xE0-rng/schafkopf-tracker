@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SchafkopfTracker"
-include(":app")
+include(":composeApp")

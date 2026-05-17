@@ -1,0 +1,147 @@
+-- Players
+CREATE TABLE IF NOT EXISTS player (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    balance_cents INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
+
+-- Game configs
+CREATE TABLE IF NOT EXISTS game_config (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                  TEXT NOT NULL,
+    is_default            INTEGER NOT NULL DEFAULT 0,
+    laufende_value_cents  INTEGER NOT NULL DEFAULT 10,
+    schneider_bonus_cents INTEGER NOT NULL DEFAULT 10,
+    schwarz_bonus_cents   INTEGER NOT NULL DEFAULT 10,
+    kontra_enabled        INTEGER NOT NULL DEFAULT 1
+);
+
+-- Game types (belong to a config)
+CREATE TABLE IF NOT EXISTS game_type (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    config_id        INTEGER NOT NULL REFERENCES game_config(id) ON DELETE CASCADE,
+    name             TEXT NOT NULL,
+    category         TEXT NOT NULL,
+    base_value_cents INTEGER NOT NULL,
+    min_laufende     INTEGER NOT NULL DEFAULT 3,
+    is_tout          INTEGER NOT NULL DEFAULT 0,
+    is_sie           INTEGER NOT NULL DEFAULT 0,
+    is_enabled       INTEGER NOT NULL DEFAULT 1,
+    sort_order       INTEGER NOT NULL DEFAULT 0
+);
+
+-- Sessions
+CREATE TABLE IF NOT EXISTS session (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    game_config_id INTEGER NOT NULL REFERENCES game_config(id),
+    status         TEXT NOT NULL DEFAULT 'ACTIVE',
+    started_at     INTEGER NOT NULL,
+    ended_at       INTEGER
+);
+
+-- Players in sessions (join/leave tracking)
+CREATE TABLE IF NOT EXISTS session_player (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    player_name TEXT NOT NULL,
+    joined_at   INTEGER NOT NULL,
+    left_at     INTEGER,
+    balance_cents INTEGER NOT NULL DEFAULT 0
+);
+
+-- Rounds
+CREATE TABLE IF NOT EXISTS round (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id     INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+    game_type_id   INTEGER NOT NULL REFERENCES game_type(id),
+    game_type_name TEXT NOT NULL,
+    declarer_id    INTEGER NOT NULL REFERENCES player(id),
+    partner_id     INTEGER REFERENCES player(id),
+    result         TEXT NOT NULL,
+    laufende       INTEGER NOT NULL DEFAULT 0,
+    kontra         INTEGER NOT NULL DEFAULT 0,
+    re             INTEGER NOT NULL DEFAULT 0,
+    value_cents    INTEGER NOT NULL,
+    note           TEXT NOT NULL DEFAULT '',
+    played_at      INTEGER NOT NULL
+);
+
+-- Per-player payments for a round
+CREATE TABLE IF NOT EXISTS round_payment (
+    round_id     INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id    INTEGER NOT NULL REFERENCES player(id),
+    amount_cents INTEGER NOT NULL,
+    PRIMARY KEY (round_id, player_id)
+);
+
+-- Queries
+
+selectAllPlayers:
+SELECT * FROM player ORDER BY name;
+
+selectPlayerById:
+SELECT * FROM player WHERE id = ?;
+
+insertPlayer:
+INSERT INTO player (name, balance_cents, created_at) VALUES (?, 0, ?);
+
+updatePlayerBalance:
+UPDATE player SET balance_cents = balance_cents + ? WHERE id = ?;
+
+selectAllConfigs:
+SELECT * FROM game_config ORDER BY is_default DESC, name;
+
+selectConfigById:
+SELECT * FROM game_config WHERE id = ?;
+
+selectGameTypesByConfig:
+SELECT * FROM game_type WHERE config_id = ? AND is_enabled = 1 ORDER BY sort_order, name;
+
+insertSession:
+INSERT INTO session (name, game_config_id, status, started_at) VALUES (?, ?, 'ACTIVE', ?);
+
+selectActiveSessions:
+SELECT * FROM session WHERE status = 'ACTIVE' ORDER BY started_at DESC;
+
+selectAllSessions:
+SELECT * FROM session ORDER BY started_at DESC;
+
+selectSessionById:
+SELECT * FROM session WHERE id = ?;
+
+finishSession:
+UPDATE session SET status = 'FINISHED', ended_at = ? WHERE id = ?;
+
+selectSessionPlayers:
+SELECT * FROM session_player WHERE session_id = ? AND left_at IS NULL ORDER BY joined_at;
+
+addPlayerToSession:
+INSERT INTO session_player (session_id, player_id, player_name, joined_at, balance_cents) VALUES (?, ?, ?, ?, 0);
+
+removePlayerFromSession:
+UPDATE session_player SET left_at = ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
+
+updateSessionPlayerBalance:
+UPDATE session_player SET balance_cents = balance_cents + ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
+
+selectRoundsBySession:
+SELECT * FROM round WHERE session_id = ? ORDER BY played_at DESC;
+
+insertRound:
+INSERT INTO round (session_id, game_type_id, game_type_name, declarer_id, partner_id, result, laufende, kontra, re, value_cents, note, played_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastInsertRowId:
+SELECT last_insert_rowid();
+
+insertRoundPayment:
+INSERT INTO round_payment (round_id, player_id, amount_cents) VALUES (?, ?, ?);
+
+selectPaymentsByRound:
+SELECT * FROM round_payment WHERE round_id = ?;
+
+deleteRound:
+DELETE FROM round WHERE id = ?;
