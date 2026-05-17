@@ -1,0 +1,1 @@
+-keep class eu.neondrift.schafkopf.data.model.** { *; }
