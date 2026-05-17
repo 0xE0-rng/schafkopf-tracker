@@ -1,0 +1,42 @@
+package eu.neondrift.schafkopf.di
+
+import eu.neondrift.schafkopf.data.DatabaseDriverFactory
+import eu.neondrift.schafkopf.data.repository.PlayerRepository
+import eu.neondrift.schafkopf.data.repository.RoundRepository
+import eu.neondrift.schafkopf.data.repository.RulesetRepository
+import eu.neondrift.schafkopf.data.repository.SessionRepository
+import eu.neondrift.schafkopf.db.SchafkopfDatabase
+import eu.neondrift.schafkopf.ui.viewmodel.PlayerListViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.RecordRoundViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.RulesetEditorViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.SessionDetailViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.SessionListViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val appModule = module {
+    single<SchafkopfDatabase> {
+        val driver = get<DatabaseDriverFactory>().create()
+        SchafkopfDatabase(driver)
+    }
+
+    single { PlayerRepository(get()) }
+    single { SessionRepository(get()) }
+    single { RoundRepository(get()) }
+    single {
+        RulesetRepository(get()).also { repo ->
+            CoroutineScope(Dispatchers.Default).launch {
+                repo.seedDefaultIfEmpty()
+            }
+        }
+    }
+
+    viewModel { SessionListViewModel(get(), get()) }
+    viewModel { params -> SessionDetailViewModel(params.get(), get(), get(), get()) }
+    viewModel { params -> RecordRoundViewModel(params.get(), get(), get(), get()) }
+    viewModel { PlayerListViewModel(get()) }
+    viewModel { params -> RulesetEditorViewModel(params.get(), get()) }
+}

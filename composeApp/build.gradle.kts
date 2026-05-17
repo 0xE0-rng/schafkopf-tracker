@@ -70,6 +70,7 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
             implementation(libs.sqldelight.android.driver)
+            implementation(libs.sqldelight.async.extensions)
             implementation(libs.koin.android)
         }
 

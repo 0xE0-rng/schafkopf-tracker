@@ -1,0 +1,108 @@
+package eu.neondrift.schafkopf.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import eu.neondrift.schafkopf.data.repository.PlayerRepository
+import eu.neondrift.schafkopf.data.repository.RoundRepository
+import eu.neondrift.schafkopf.data.repository.RulesetRepository
+import eu.neondrift.schafkopf.data.repository.SessionRepository
+import eu.neondrift.schafkopf.domain.ScoreCalculator
+import eu.neondrift.schafkopf.domain.model.GameConfig
+import eu.neondrift.schafkopf.domain.model.Round
+import eu.neondrift.schafkopf.domain.model.Session
+import eu.neondrift.schafkopf.domain.model.SessionPlayer
+import eu.neondrift.schafkopf.domain.model.SessionStatus
+import eu.neondrift.schafkopf.domain.model.Transfer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class RoundSummary(
+    val round: Round,
+    val payments: List<eu.neondrift.schafkopf.domain.model.RoundPayment>,
+)
+
+data class SessionDetailState(
+    val session: Session? = null,
+    val players: List<SessionPlayer> = emptyList(),
+    val rounds: List<RoundSummary> = emptyList(),
+    val config: GameConfig? = null,
+    val settlement: List<Transfer> = emptyList(),
+    val currentDealerPlayerId: Long? = null,
+)
+
+class SessionDetailViewModel(
+    private val sessionId: Long,
+    private val sessionRepository: SessionRepository,
+    private val roundRepository: RoundRepository,
+    private val rulesetRepository: RulesetRepository,
+) : ViewModel() {
+
+    private val _extraState = MutableStateFlow(SessionDetailState())
+
+    val state = combine(
+        sessionRepository.observeActive(),
+        sessionRepository.observeAll(),
+        sessionRepository.observeActivePlayers(sessionId),
+        roundRepository.observeBySession(sessionId),
+    ) { activeSessions, allSessions, players, rounds ->
+        val session = allSessions.find { it.id == sessionId }
+        val config = session?.let { rulesetRepository.getById(it.gameConfigId) }
+        val roundSummaries = rounds.map { round ->
+            val payments = roundRepository.getPayments(round.id)
+            RoundSummary(round, payments)
+        }
+        val settlement = if (session?.status == SessionStatus.FINISHED) {
+            val balances = players.associate { it.playerId to it.balancePts }
+            ScoreCalculator.calculateSettlement(balances)
+        } else emptyList()
+
+        val currentDealerPlayer = if (players.size >= 5) {
+            val dealerSeat = session?.currentDealerSeat ?: 0
+            players.find { it.seatOrder == dealerSeat }?.playerId
+        } else null
+
+        SessionDetailState(
+            session = session,
+            players = players.sortedByDescending { it.balancePts },
+            rounds = roundSummaries,
+            config = config,
+            settlement = settlement,
+            currentDealerPlayerId = currentDealerPlayer,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SessionDetailState())
+
+    fun addPlayer(playerId: Long, playerName: String) {
+        viewModelScope.launch {
+            val players = sessionRepository.getActivePlayers(sessionId)
+            val nextSeat = (players.maxOfOrNull { it.seatOrder } ?: -1) + 1
+            sessionRepository.addPlayer(sessionId, playerId, playerName, nextSeat)
+        }
+    }
+
+    fun removePlayer(playerId: Long) {
+        viewModelScope.launch {
+            sessionRepository.removePlayer(sessionId, playerId)
+        }
+    }
+
+    fun endSession() {
+        viewModelScope.launch {
+            sessionRepository.finish(sessionId)
+        }
+    }
+
+    fun advanceDealer() {
+        viewModelScope.launch {
+            val session = sessionRepository.getById(sessionId) ?: return@launch
+            val players = sessionRepository.getActivePlayers(sessionId)
+            if (players.size >= 5) {
+                val nextSeat = (session.currentDealerSeat + 1) % players.size
+                sessionRepository.updateDealerSeat(sessionId, nextSeat)
+            }
+        }
+    }
+}

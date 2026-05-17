@@ -1,44 +1,54 @@
 -- Players
 CREATE TABLE IF NOT EXISTS player (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL,
-    balance_cents INTEGER NOT NULL DEFAULT 0,
-    created_at  INTEGER NOT NULL
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL,
+    total_balance_pts INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL
 );
 
 -- Game configs
 CREATE TABLE IF NOT EXISTS game_config (
-    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-    name                  TEXT NOT NULL,
-    is_default            INTEGER NOT NULL DEFAULT 0,
-    laufende_value_cents  INTEGER NOT NULL DEFAULT 10,
-    schneider_bonus_cents INTEGER NOT NULL DEFAULT 10,
-    schwarz_bonus_cents   INTEGER NOT NULL DEFAULT 10,
-    kontra_enabled        INTEGER NOT NULL DEFAULT 1
+    id                          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                        TEXT NOT NULL,
+    is_default                  INTEGER NOT NULL DEFAULT 0,
+    laufende_unit_pts           INTEGER NOT NULL DEFAULT 10,
+    schneider_bonus_pts         INTEGER NOT NULL DEFAULT 10,
+    schwarz_bonus_pts           INTEGER NOT NULL DEFAULT 10,
+    kontra_enabled              INTEGER NOT NULL DEFAULT 1,
+    re_enabled                  INTEGER NOT NULL DEFAULT 1,
+    ramsch_enabled              INTEGER NOT NULL DEFAULT 1,
+    ramsch_contra_type          TEXT NOT NULL DEFAULT 'NONE',
+    ramsch_contra_bonus_pts     INTEGER NOT NULL DEFAULT 0,
+    ramsch_durchmarsch_threshold INTEGER NOT NULL DEFAULT 120,
+    ramsch_jungfrau_enabled     INTEGER NOT NULL DEFAULT 0,
+    ramsch_jungfrau_stacks      INTEGER NOT NULL DEFAULT 0
 );
 
 -- Game types (belong to a config)
 CREATE TABLE IF NOT EXISTS game_type (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    config_id        INTEGER NOT NULL REFERENCES game_config(id) ON DELETE CASCADE,
-    name             TEXT NOT NULL,
-    category         TEXT NOT NULL,
-    base_value_cents INTEGER NOT NULL,
-    min_laufende     INTEGER NOT NULL DEFAULT 3,
-    is_tout          INTEGER NOT NULL DEFAULT 0,
-    is_sie           INTEGER NOT NULL DEFAULT 0,
-    is_enabled       INTEGER NOT NULL DEFAULT 1,
-    sort_order       INTEGER NOT NULL DEFAULT 0
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    config_id       INTEGER NOT NULL REFERENCES game_config(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    category        TEXT NOT NULL,
+    base_value_pts  INTEGER NOT NULL,
+    min_laufende    INTEGER NOT NULL DEFAULT 3,
+    is_tout         INTEGER NOT NULL DEFAULT 0,
+    is_sie          INTEGER NOT NULL DEFAULT 0,
+    is_enabled      INTEGER NOT NULL DEFAULT 1,
+    sort_order      INTEGER NOT NULL DEFAULT 0
 );
 
 -- Sessions
 CREATE TABLE IF NOT EXISTS session (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    name           TEXT NOT NULL,
-    game_config_id INTEGER NOT NULL REFERENCES game_config(id),
-    status         TEXT NOT NULL DEFAULT 'ACTIVE',
-    started_at     INTEGER NOT NULL,
-    ended_at       INTEGER
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                    TEXT NOT NULL,
+    game_config_id          INTEGER NOT NULL REFERENCES game_config(id),
+    status                  TEXT NOT NULL DEFAULT 'ACTIVE',
+    point_value_numerator   INTEGER NOT NULL DEFAULT 1,
+    point_value_denominator INTEGER NOT NULL DEFAULT 1,
+    current_dealer_seat     INTEGER NOT NULL DEFAULT 0,
+    started_at              INTEGER NOT NULL,
+    ended_at                INTEGER
 );
 
 -- Players in sessions (join/leave tracking)
@@ -47,49 +57,74 @@ CREATE TABLE IF NOT EXISTS session_player (
     session_id  INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
     player_id   INTEGER NOT NULL REFERENCES player(id),
     player_name TEXT NOT NULL,
+    seat_order  INTEGER NOT NULL DEFAULT 0,
     joined_at   INTEGER NOT NULL,
     left_at     INTEGER,
-    balance_cents INTEGER NOT NULL DEFAULT 0
+    balance_pts INTEGER NOT NULL DEFAULT 0
 );
 
 -- Rounds
 CREATE TABLE IF NOT EXISTS round (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id     INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-    game_type_id   INTEGER NOT NULL REFERENCES game_type(id),
-    game_type_name TEXT NOT NULL,
-    declarer_id    INTEGER NOT NULL REFERENCES player(id),
-    partner_id     INTEGER REFERENCES player(id),
-    result         TEXT NOT NULL,
-    laufende       INTEGER NOT NULL DEFAULT 0,
-    kontra         INTEGER NOT NULL DEFAULT 0,
-    re             INTEGER NOT NULL DEFAULT 0,
-    value_cents    INTEGER NOT NULL,
-    note           TEXT NOT NULL DEFAULT '',
-    played_at      INTEGER NOT NULL
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id          INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+    game_type_id        INTEGER NOT NULL REFERENCES game_type(id),
+    game_type_name      TEXT NOT NULL,
+    game_category       TEXT NOT NULL,
+    declarer_id         INTEGER REFERENCES player(id),
+    partner_id          INTEGER REFERENCES player(id),
+    sitting_out_player_id INTEGER REFERENCES player(id),
+    result              TEXT NOT NULL,
+    is_durchmarsch      INTEGER NOT NULL DEFAULT 0,
+    laufende            INTEGER NOT NULL DEFAULT 0,
+    kontra              INTEGER NOT NULL DEFAULT 0,
+    re                  INTEGER NOT NULL DEFAULT 0,
+    value_pts           INTEGER NOT NULL,
+    note                TEXT NOT NULL DEFAULT '',
+    played_at           INTEGER NOT NULL,
+    dealer_seat         INTEGER NOT NULL DEFAULT 0
 );
 
 -- Per-player payments for a round
 CREATE TABLE IF NOT EXISTS round_payment (
-    round_id     INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
-    player_id    INTEGER NOT NULL REFERENCES player(id),
-    amount_cents INTEGER NOT NULL,
+    round_id    INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    amount_pts  INTEGER NOT NULL,
     PRIMARY KEY (round_id, player_id)
 );
 
--- Queries
+-- Ramsch contra players (players who called contra in a Ramsch round)
+CREATE TABLE IF NOT EXISTS ramsch_contra_player (
+    round_id    INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    PRIMARY KEY (round_id, player_id)
+);
 
-selectAllPlayers:
+-- Ramsch jungfrau players (players who took 0 tricks)
+CREATE TABLE IF NOT EXISTS ramsch_jungfrau_player (
+    round_id    INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    PRIMARY KEY (round_id, player_id)
+);
+
+-- =====================
+-- Player queries
+-- =====================
+
+selectAll:
 SELECT * FROM player ORDER BY name;
 
-selectPlayerById:
+selectById:
 SELECT * FROM player WHERE id = ?;
 
 insertPlayer:
-INSERT INTO player (name, balance_cents, created_at) VALUES (?, 0, ?);
+INSERT INTO player (name, total_balance_pts, created_at) VALUES (?, 0, ?);
 
 updatePlayerBalance:
-UPDATE player SET balance_cents = balance_cents + ? WHERE id = ?;
+UPDATE player SET total_balance_pts = total_balance_pts + ? WHERE id = ?;
+
+-- =====================
+-- GameConfig queries
+-- =====================
 
 selectAllConfigs:
 SELECT * FROM game_config ORDER BY is_default DESC, name;
@@ -97,51 +132,169 @@ SELECT * FROM game_config ORDER BY is_default DESC, name;
 selectConfigById:
 SELECT * FROM game_config WHERE id = ?;
 
+selectDefaultConfig:
+SELECT * FROM game_config WHERE is_default = 1 LIMIT 1;
+
+insertConfig:
+INSERT INTO game_config (name, is_default, laufende_unit_pts, schneider_bonus_pts, schwarz_bonus_pts,
+    kontra_enabled, re_enabled, ramsch_enabled, ramsch_contra_type, ramsch_contra_bonus_pts,
+    ramsch_durchmarsch_threshold, ramsch_jungfrau_enabled, ramsch_jungfrau_stacks)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateConfig:
+UPDATE game_config SET
+    name = ?,
+    is_default = ?,
+    laufende_unit_pts = ?,
+    schneider_bonus_pts = ?,
+    schwarz_bonus_pts = ?,
+    kontra_enabled = ?,
+    re_enabled = ?,
+    ramsch_enabled = ?,
+    ramsch_contra_type = ?,
+    ramsch_contra_bonus_pts = ?,
+    ramsch_durchmarsch_threshold = ?,
+    ramsch_jungfrau_enabled = ?,
+    ramsch_jungfrau_stacks = ?
+WHERE id = ?;
+
+deleteConfig:
+DELETE FROM game_config WHERE id = ?;
+
+configCount:
+SELECT COUNT(*) FROM game_config;
+
+-- =====================
+-- GameType queries
+-- =====================
+
 selectGameTypesByConfig:
+SELECT * FROM game_type WHERE config_id = ? ORDER BY sort_order, name;
+
+selectEnabledGameTypesByConfig:
 SELECT * FROM game_type WHERE config_id = ? AND is_enabled = 1 ORDER BY sort_order, name;
 
-insertSession:
-INSERT INTO session (name, game_config_id, status, started_at) VALUES (?, ?, 'ACTIVE', ?);
+insertGameType:
+INSERT INTO game_type (config_id, name, category, base_value_pts, min_laufende, is_tout, is_sie, is_enabled, sort_order)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
-selectActiveSessions:
-SELECT * FROM session WHERE status = 'ACTIVE' ORDER BY started_at DESC;
+updateGameType:
+UPDATE game_type SET
+    name = ?,
+    category = ?,
+    base_value_pts = ?,
+    min_laufende = ?,
+    is_tout = ?,
+    is_sie = ?,
+    is_enabled = ?,
+    sort_order = ?
+WHERE id = ?;
+
+deleteGameType:
+DELETE FROM game_type WHERE id = ?;
+
+updateGameTypeOrder:
+UPDATE game_type SET sort_order = ? WHERE id = ?;
+
+-- =====================
+-- Session queries
+-- =====================
 
 selectAllSessions:
 SELECT * FROM session ORDER BY started_at DESC;
 
+selectActiveSessions:
+SELECT * FROM session WHERE status = 'ACTIVE' ORDER BY started_at DESC;
+
 selectSessionById:
 SELECT * FROM session WHERE id = ?;
+
+insertSession:
+INSERT INTO session (name, game_config_id, status, point_value_numerator, point_value_denominator, current_dealer_seat, started_at)
+VALUES (?, ?, 'ACTIVE', ?, ?, 0, ?);
 
 finishSession:
 UPDATE session SET status = 'FINISHED', ended_at = ? WHERE id = ?;
 
-selectSessionPlayers:
-SELECT * FROM session_player WHERE session_id = ? AND left_at IS NULL ORDER BY joined_at;
+updateDealerSeat:
+UPDATE session SET current_dealer_seat = ? WHERE id = ?;
+
+-- =====================
+-- SessionPlayer queries
+-- =====================
+
+selectActiveSessionPlayers:
+SELECT * FROM session_player WHERE session_id = ? AND left_at IS NULL ORDER BY seat_order, joined_at;
+
+selectAllSessionPlayers:
+SELECT * FROM session_player WHERE session_id = ? ORDER BY seat_order, joined_at;
 
 addPlayerToSession:
-INSERT INTO session_player (session_id, player_id, player_name, joined_at, balance_cents) VALUES (?, ?, ?, ?, 0);
+INSERT INTO session_player (session_id, player_id, player_name, seat_order, joined_at, balance_pts)
+VALUES (?, ?, ?, ?, ?, 0);
 
 removePlayerFromSession:
 UPDATE session_player SET left_at = ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
 
 updateSessionPlayerBalance:
-UPDATE session_player SET balance_cents = balance_cents + ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
+UPDATE session_player SET balance_pts = balance_pts + ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
+
+-- =====================
+-- Round queries
+-- =====================
 
 selectRoundsBySession:
 SELECT * FROM round WHERE session_id = ? ORDER BY played_at DESC;
 
+selectRoundById:
+SELECT * FROM round WHERE id = ?;
+
 insertRound:
-INSERT INTO round (session_id, game_type_id, game_type_name, declarer_id, partner_id, result, laufende, kontra, re, value_cents, note, played_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO round (session_id, game_type_id, game_type_name, game_category, declarer_id, partner_id,
+    sitting_out_player_id, result, is_durchmarsch, laufende, kontra, re, value_pts, note, played_at, dealer_seat)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteRound:
+DELETE FROM round WHERE id = ?;
 
 lastInsertRowId:
 SELECT last_insert_rowid();
 
-insertRoundPayment:
-INSERT INTO round_payment (round_id, player_id, amount_cents) VALUES (?, ?, ?);
+-- =====================
+-- RoundPayment queries
+-- =====================
+
+insertPayment:
+INSERT INTO round_payment (round_id, player_id, amount_pts) VALUES (?, ?, ?);
 
 selectPaymentsByRound:
 SELECT * FROM round_payment WHERE round_id = ?;
 
-deleteRound:
-DELETE FROM round WHERE id = ?;
+deletePaymentsByRound:
+DELETE FROM round_payment WHERE round_id = ?;
+
+-- =====================
+-- RamschContraPlayer queries
+-- =====================
+
+insertRamschContraPlayer:
+INSERT INTO ramsch_contra_player (round_id, player_id) VALUES (?, ?);
+
+selectRamschContraPlayersByRound:
+SELECT * FROM ramsch_contra_player WHERE round_id = ?;
+
+deleteRamschContraPlayersByRound:
+DELETE FROM ramsch_contra_player WHERE round_id = ?;
+
+-- =====================
+-- RamschJungfrauPlayer queries
+-- =====================
+
+insertRamschJungfrauPlayer:
+INSERT INTO ramsch_jungfrau_player (round_id, player_id) VALUES (?, ?);
+
+selectRamschJungfrauPlayersByRound:
+SELECT * FROM ramsch_jungfrau_player WHERE round_id = ?;
+
+deleteRamschJungfrauPlayersByRound:
+DELETE FROM ramsch_jungfrau_player WHERE round_id = ?;
