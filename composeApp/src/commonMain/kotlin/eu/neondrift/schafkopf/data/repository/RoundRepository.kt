@@ -26,15 +26,19 @@ class RoundRepository(private val db: SchafkopfDatabase) {
 
     suspend fun getById(id: Long): Round? = withContext(Dispatchers.IO) {
         val row = db.schafkopfQueries.selectRoundById(id).executeAsOneOrNull() ?: return@withContext null
-        val modifiers = db.schafkopfQueries.selectRoundModifiersByRound(id).executeAsList().map {
+        row.toRound(getModifiers(id))
+    }
+
+    suspend fun getModifiers(roundId: Long): List<AppliedModifier> = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectRoundModifiersByRound(roundId).executeAsList().map {
             AppliedModifier(
                 modifierId = it.modifier_id,
                 modifierName = it.modifier_name,
                 effectType = runCatching { ModifierEffectType.valueOf(it.effect_type) }.getOrDefault(ModifierEffectType.MULTIPLY),
                 effectValue = it.effect_value.toInt(),
+                modifierIcon = it.icon,
             )
         }
-        row.toRound(modifiers)
     }
 
     suspend fun getPayments(roundId: Long): List<RoundPayment> = withContext(Dispatchers.IO) {
@@ -53,6 +57,7 @@ class RoundRepository(private val db: SchafkopfDatabase) {
         appliedModifiers: List<AppliedModifier> = emptyList(),
         ramschContraPlayerIds: Set<Long> = emptySet(),
         ramschJungfrauPlayerIds: Set<Long> = emptySet(),
+        ramschKlopfenPlayerIds: Set<Long> = emptySet(),
     ): Long = withContext(Dispatchers.IO) {
         db.schafkopfQueries.insertRound(
             session_id = round.sessionId,
@@ -95,10 +100,19 @@ class RoundRepository(private val db: SchafkopfDatabase) {
             db.schafkopfQueries.insertRamschJungfrauPlayer(roundId, playerId)
         }
 
+        for (playerId in ramschKlopfenPlayerIds) {
+            db.schafkopfQueries.insertRamschKlopfenPlayer(roundId, playerId)
+        }
+
         roundId
     }
 
     suspend fun delete(roundId: Long) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.deletePaymentsByRound(roundId)
+        db.schafkopfQueries.deleteRoundModifiersByRound(roundId)
+        db.schafkopfQueries.deleteRamschContraPlayersByRound(roundId)
+        db.schafkopfQueries.deleteRamschJungfrauPlayersByRound(roundId)
+        db.schafkopfQueries.deleteRamschKlopfenPlayersByRound(roundId)
         db.schafkopfQueries.deleteRound(roundId)
     }
 

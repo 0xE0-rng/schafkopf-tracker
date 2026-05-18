@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 data class SessionEditState(
     val session: Session? = null,
-    val activePlayers: List<SessionPlayer> = emptyList(),
+    val sessionPlayers: List<SessionPlayer> = emptyList(),
     val allPlayers: List<Player> = emptyList(),
     val sessionName: String = "",
     val isDismissed: Boolean = false,
@@ -33,12 +33,12 @@ class SessionEditViewModel(
     init {
         viewModelScope.launch {
             val session = sessionRepository.getById(sessionId) ?: return@launch
-            val activePlayers = sessionRepository.getActivePlayers(sessionId)
+            val sessionPlayers = sessionRepository.getAllPlayers(sessionId)
             val allPlayers = playerRepository.observeAll().first()
             _state.update { s ->
                 s.copy(
                     session = session,
-                    activePlayers = activePlayers,
+                    sessionPlayers = sessionPlayers,
                     allPlayers = allPlayers,
                     sessionName = session.name,
                 )
@@ -71,8 +71,16 @@ class SessionEditViewModel(
     fun removePlayer(playerId: Long) {
         viewModelScope.launch {
             sessionRepository.removePlayer(sessionId, playerId)
-            val activePlayers = sessionRepository.getActivePlayers(sessionId)
-            _state.update { it.copy(activePlayers = activePlayers) }
+            val sessionPlayers = sessionRepository.getAllPlayers(sessionId)
+            _state.update { it.copy(sessionPlayers = sessionPlayers) }
+        }
+    }
+
+    fun reactivatePlayer(playerId: Long) {
+        viewModelScope.launch {
+            sessionRepository.reactivatePlayer(sessionId, playerId)
+            val sessionPlayers = sessionRepository.getAllPlayers(sessionId)
+            _state.update { it.copy(sessionPlayers = sessionPlayers) }
         }
     }
 
@@ -84,8 +92,8 @@ class SessionEditViewModel(
             val players = sessionRepository.getActivePlayers(sessionId)
             val nextSeat = (players.maxOfOrNull { it.seatOrder } ?: -1) + 1
             sessionRepository.addPlayer(sessionId, playerId, playerName, nextSeat)
-            val activePlayers = sessionRepository.getActivePlayers(sessionId)
-            _state.update { it.copy(activePlayers = activePlayers) }
+            val sessionPlayers = sessionRepository.getAllPlayers(sessionId)
+            _state.update { it.copy(sessionPlayers = sessionPlayers) }
         }
     }
 }

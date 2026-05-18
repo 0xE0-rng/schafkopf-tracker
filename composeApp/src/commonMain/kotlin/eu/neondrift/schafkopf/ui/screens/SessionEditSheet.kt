@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,7 +57,6 @@ fun SessionEditSheet(
     var removeCandidate by remember { mutableStateOf<SessionPlayer?>(null) }
     var removeCandidateHasGames by remember { mutableStateOf(false) }
     var showAddPlayer by remember { mutableStateOf(false) }
-
     LaunchedEffect(state.isDismissed) {
         if (state.isDismissed) onDismiss()
     }
@@ -89,26 +89,40 @@ fun SessionEditSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Text("Aktive Spieler", style = MaterialTheme.typography.titleSmall)
-            state.activePlayers.forEach { player ->
+            Text("Spieler", style = MaterialTheme.typography.titleSmall)
+            state.sessionPlayers.forEach { player ->
+                val isInactive = player.leftAt != null
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(player.playerName)
-                    IconButton(onClick = {
-                        scope.launch {
-                            val hasGames = viewModel.playerHasGames(player.playerId)
-                            removeCandidateHasGames = hasGames
-                            removeCandidate = player
+                    Text(
+                        player.playerName,
+                        textDecoration = if (isInactive) TextDecoration.LineThrough else null,
+                        color = if (isInactive)
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        else
+                            MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (isInactive) {
+                        TextButton(onClick = { viewModel.reactivatePlayer(player.playerId) }) {
+                            Text("Reaktivieren")
                         }
-                    }) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Entfernen",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
+                    } else {
+                        IconButton(onClick = {
+                            scope.launch {
+                                val hasGames = viewModel.playerHasGames(player.playerId)
+                                removeCandidateHasGames = hasGames
+                                removeCandidate = player
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Entfernen",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
                 HorizontalDivider()
@@ -145,7 +159,7 @@ fun SessionEditSheet(
                 onDismissRequest = { removeCandidate = null },
                 title = { Text("Spieler entfernen?") },
                 text = {
-                    Text("${player.playerName} hat bereits Runden gespielt. Er wird in den inaktiven Pool verschoben – Spielstände bleiben erhalten.")
+                    Text("${player.playerName} hat bereits Spiele gespielt. Er wird in den inaktiven Pool verschoben – Spielstände bleiben erhalten.")
                 },
                 confirmButton = {
                     Button(onClick = {
@@ -166,8 +180,8 @@ fun SessionEditSheet(
     }
 
     if (showAddPlayer) {
-        val activePlayerIds = state.activePlayers.map { it.playerId }.toSet()
-        val available = state.allPlayers.filter { it.id !in activePlayerIds }
+        val sessionPlayerIds = state.sessionPlayers.map { it.playerId }.toSet()
+        val available = state.allPlayers.filter { it.id !in sessionPlayerIds }
         AddPlayerToSessionDialog(
             availablePlayers = available,
             onAdd = { player ->

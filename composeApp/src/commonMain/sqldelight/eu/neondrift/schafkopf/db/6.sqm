@@ -1,0 +1,4 @@
+-- Add laufende modifier to every existing config (before Schneider at sortOrder=1)
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, icon, trigger_result)
+SELECT id, 'Laufende', 'ADD_LAUFENDE', laufende_unit_pts, 'ALWAYS', 1, 0, '🏃', ''
+FROM game_config;

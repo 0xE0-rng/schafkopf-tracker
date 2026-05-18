@@ -3,6 +3,8 @@ package eu.neondrift.schafkopf.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -42,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +59,7 @@ import eu.neondrift.schafkopf.domain.model.Modifier as SchafkopfModifier
 import eu.neondrift.schafkopf.domain.model.ModifierDisplayLocation
 import eu.neondrift.schafkopf.domain.model.ModifierEffectType
 import eu.neondrift.schafkopf.domain.model.RamschContraType
+import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.ui.viewmodel.RulesetEditorViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -75,6 +78,11 @@ fun RulesetEditorScreen(
     var showAddModifierDialog by remember { mutableStateOf(false) }
     var editingModifier by remember { mutableStateOf<SchafkopfModifier?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.reload()
+        onPauseOrDispose {}
+    }
 
     LaunchedEffect(state.isSaved) {
         if (state.isSaved) onBack()
@@ -140,32 +148,14 @@ fun RulesetEditorScreen(
                 }
 
                 item {
-                    Text("Modifikatoren", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                }
-                item {
-                    IntField("Laufende-Einheit (Pt)", config.laufendeUnitPts) {
-                        viewModel.updateConfig(config.copy(laufendeUnitPts = it))
-                    }
-                }
-                item {
-                    IntField("Schneider-Bonus (Pt)", config.schneiderBonusPts) {
-                        viewModel.updateConfig(config.copy(schneiderBonusPts = it))
-                    }
-                }
-                item {
-                    IntField("Schwarz-Bonus (Pt)", config.schwarzBonusPts) {
-                        viewModel.updateConfig(config.copy(schwarzBonusPts = it))
-                    }
-                }
-                item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Multiplikatoren", style = MaterialTheme.typography.labelLarge)
+                        Text("Modifikatoren", style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = { showAddModifierDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Multiplikator hinzufügen")
+                            Icon(Icons.Default.Add, contentDescription = "Modifikator hinzufügen")
                         }
                     }
                 }
@@ -175,58 +165,6 @@ fun RulesetEditorScreen(
                         onToggle = { viewModel.updateModifier(mod.copy(isEnabled = it)) },
                         onEdit = { editingModifier = mod },
                     )
-                }
-
-                item {
-                    Text("Ramsch", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                }
-                item {
-                    SwitchRow("Ramsch aktiviert", config.ramschEnabled) {
-                        viewModel.updateConfig(config.copy(ramschEnabled = it))
-                    }
-                }
-                if (config.ramschEnabled) {
-                    item {
-                        IntField("Durchmarsch-Schwelle (Augen)", config.ramschDurchmarschThreshold) {
-                            viewModel.updateConfig(config.copy(ramschDurchmarschThreshold = it))
-                        }
-                    }
-                    item {
-                        var expanded by remember { mutableStateOf(false) }
-                        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                            OutlinedTextField(
-                                value = config.ramschContraType.displayName(),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Ramsch Contra-Typ") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                                modifier = Modifier.menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                            )
-                            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                RamschContraType.entries.forEach { type ->
-                                    DropdownMenuItem(
-                                        text = { Text(type.displayName()) },
-                                        onClick = {
-                                            viewModel.updateConfig(config.copy(ramschContraType = type))
-                                            expanded = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        SwitchRow("Jungfrau aktiviert", config.ramschJungfrauEnabled) {
-                            viewModel.updateConfig(config.copy(ramschJungfrauEnabled = it))
-                        }
-                    }
-                    if (config.ramschJungfrauEnabled) {
-                        item {
-                            SwitchRow("Jungfrau stapelt (×2^n)", config.ramschJungfrauStacks) {
-                                viewModel.updateConfig(config.copy(ramschJungfrauStacks = it))
-                            }
-                        }
-                    }
                 }
 
                 item {
@@ -322,13 +260,19 @@ private fun ModifierRow(
                 val effectLabel = when (item.effectType) {
                     ModifierEffectType.MULTIPLY -> "×${item.effectValue}"
                     ModifierEffectType.ADD_FLAT -> "+${item.effectValue} Pt"
+                    ModifierEffectType.ADD_LAUFENDE -> "${item.effectValue} Pt/Laufende"
                 }
-                val locationLabel = when (item.displayLocation) {
-                    ModifierDisplayLocation.ALWAYS -> "immer sichtbar"
-                    ModifierDisplayLocation.OVERFLOW -> "im ···-Menü"
+                val secondaryLabel = if (item.triggerResult.isNotEmpty()) {
+                    "· Automatisch (${triggerLabel(item.triggerResult)})"
+                } else {
+                    val loc = when (item.displayLocation) {
+                        ModifierDisplayLocation.ALWAYS -> "immer sichtbar"
+                        ModifierDisplayLocation.OVERFLOW -> "im ···-Menü"
+                    }
+                    "· $loc"
                 }
                 Text(
-                    "$effectLabel · $locationLabel",
+                    "Reihenfolge: ${item.sortOrder} · $effectLabel $secondaryLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -339,7 +283,7 @@ private fun ModifierRow(
     HorizontalDivider()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ModifierDialog(
     configId: Long,
@@ -353,6 +297,14 @@ private fun ModifierDialog(
     var effectType by remember { mutableStateOf(item?.effectType ?: ModifierEffectType.MULTIPLY) }
     var effectValue by remember { mutableStateOf((item?.effectValue ?: 2).toString()) }
     var displayLocation by remember { mutableStateOf(item?.displayLocation ?: ModifierDisplayLocation.ALWAYS) }
+    var selectedTriggers by remember {
+        mutableStateOf(
+            item?.triggerResult?.split(",")
+                ?.mapNotNull { runCatching { RoundResult.valueOf(it.trim()) }.getOrNull() }
+                ?.toSet() ?: emptySet()
+        )
+    }
+    var sortOrder by remember { mutableStateOf((item?.sortOrder ?: 0).toString()) }
     var effectExpanded by remember { mutableStateOf(false) }
     var locationExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -360,7 +312,7 @@ private fun ModifierDialog(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Multiplikator löschen?") },
+            title = { Text("Modifikator löschen?") },
             text = { Text("\"${item?.name}\" wird gelöscht.") },
             confirmButton = { Button(onClick = { onDelete?.invoke() }) { Text("Löschen") } },
             dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Abbrechen") } },
@@ -368,9 +320,16 @@ private fun ModifierDialog(
         return
     }
 
+    val triggerableResults = listOf(
+        RoundResult.WIN_SCHNEIDER to "S gewonnen",
+        RoundResult.LOSS_SCHNEIDER to "S verloren",
+        RoundResult.WIN_SCHWARZ to "SZ gewonnen",
+        RoundResult.LOSS_SCHWARZ to "SZ verloren",
+    )
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (item == null) "Multiplikator hinzufügen" else "Multiplikator bearbeiten") },
+        title = { Text(if (item == null) "Modifikator hinzufügen" else "Modifikator bearbeiten") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -391,68 +350,80 @@ private fun ModifierDialog(
                         modifier = Modifier.weight(0.75f),
                     )
                 }
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val suggestions = listOf("🤜","⚔️","🔄","🃏","⚡","🔥","💥","👑","🏆","💎","🎯","🎲","🔔","🚀","⭐","🌟","♠️","♥️","♦️","♣️","🎪","🎵","🤚","✊","🎴")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val suggestions = listOf("🤜","⚔️","🔄","🃏","✂️","☠️","⚡","🔥","💥","👑","🏆","💎","🎯","🎲","🔔","🚀","⭐","🌟","♠️","♥️","♦️","♣️","🤚","✊","🎴")
                     items(suggestions.size) { i ->
                         val emoji = suggestions[i]
-                        FilterChip(
-                            selected = icon == emoji,
-                            onClick = { icon = emoji },
-                            label = { Text(emoji) },
-                        )
+                        FilterChip(selected = icon == emoji, onClick = { icon = emoji }, label = { Text(emoji) })
                     }
                 }
                 ExposedDropdownMenuBox(expanded = effectExpanded, onExpandedChange = { effectExpanded = it }) {
                     OutlinedTextField(
-                        value = if (effectType == ModifierEffectType.MULTIPLY) "Multiplizieren (×)" else "Addieren (+)",
+                        value = when (effectType) {
+                            ModifierEffectType.MULTIPLY -> "Multiplizieren (×)"
+                            ModifierEffectType.ADD_FLAT -> "Addieren (+)"
+                            ModifierEffectType.ADD_LAUFENDE -> "Laufende bonus (Pt/Laufende)"
+                        },
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Effekt-Typ") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(effectExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = effectExpanded, onDismissRequest = { effectExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Multiplizieren (×)") },
-                            onClick = { effectType = ModifierEffectType.MULTIPLY; effectExpanded = false },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Addieren (+)") },
-                            onClick = { effectType = ModifierEffectType.ADD_FLAT; effectExpanded = false },
-                        )
+                        DropdownMenuItem(text = { Text("Multiplizieren (×)") }, onClick = { effectType = ModifierEffectType.MULTIPLY; effectExpanded = false })
+                        DropdownMenuItem(text = { Text("Addieren (+)") }, onClick = { effectType = ModifierEffectType.ADD_FLAT; effectExpanded = false })
+                        DropdownMenuItem(text = { Text("Laufende bonus (Pt/Laufende)") }, onClick = { effectType = ModifierEffectType.ADD_LAUFENDE; effectExpanded = false })
                     }
                 }
                 OutlinedTextField(
                     value = effectValue,
                     onValueChange = { effectValue = it },
-                    label = { Text(if (effectType == ModifierEffectType.MULTIPLY) "Faktor" else "Bonus (Pt)") },
+                    label = {
+                        Text(when (effectType) {
+                            ModifierEffectType.MULTIPLY -> "Faktor"
+                            ModifierEffectType.ADD_FLAT -> "Bonus (Pt)"
+                            ModifierEffectType.ADD_LAUFENDE -> "Einheit (Pt pro Laufende)"
+                        })
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                ExposedDropdownMenuBox(expanded = locationExpanded, onExpandedChange = { locationExpanded = it }) {
-                    OutlinedTextField(
-                        value = if (displayLocation == ModifierDisplayLocation.ALWAYS) "Immer sichtbar" else "Im ···-Menü",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Anzeige") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(locationExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(expanded = locationExpanded, onDismissRequest = { locationExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Immer sichtbar") },
-                            onClick = { displayLocation = ModifierDisplayLocation.ALWAYS; locationExpanded = false },
+                OutlinedTextField(
+                    value = sortOrder,
+                    onValueChange = { sortOrder = it },
+                    label = { Text("Reihenfolge") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (effectType != ModifierEffectType.ADD_LAUFENDE && selectedTriggers.isEmpty()) {
+                    ExposedDropdownMenuBox(expanded = locationExpanded, onExpandedChange = { locationExpanded = it }) {
+                        OutlinedTextField(
+                            value = if (displayLocation == ModifierDisplayLocation.ALWAYS) "Immer sichtbar" else "Im ···-Menü",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Anzeige") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(locationExpanded) },
+                            modifier = Modifier.menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
-                        DropdownMenuItem(
-                            text = { Text("Im ···-Menü") },
-                            onClick = { displayLocation = ModifierDisplayLocation.OVERFLOW; locationExpanded = false },
-                        )
+                        ExposedDropdownMenu(expanded = locationExpanded, onDismissRequest = { locationExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Immer sichtbar") }, onClick = { displayLocation = ModifierDisplayLocation.ALWAYS; locationExpanded = false })
+                            DropdownMenuItem(text = { Text("Im ···-Menü") }, onClick = { displayLocation = ModifierDisplayLocation.OVERFLOW; locationExpanded = false })
+                        }
+                    }
+                }
+                if (effectType != ModifierEffectType.ADD_LAUFENDE) {
+                    Text("Automatisch auslösen bei:", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        triggerableResults.forEach { (result, label) ->
+                            FilterChip(
+                                selected = result in selectedTriggers,
+                                onClick = {
+                                    selectedTriggers = if (result in selectedTriggers) selectedTriggers - result else selectedTriggers + result
+                                },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                 }
             }
@@ -461,13 +432,17 @@ private fun ModifierDialog(
             Button(
                 onClick = {
                     val value = effectValue.toIntOrNull() ?: (item?.effectValue ?: 2)
+                    val order = sortOrder.toIntOrNull() ?: (item?.sortOrder ?: 0)
+                    val triggerStr = if (effectType == ModifierEffectType.ADD_LAUFENDE) "" else selectedTriggers.joinToString(",") { it.name }
                     onConfirm(
-                        (item ?: SchafkopfModifier(configId = configId, name = name, sortOrder = 99)).copy(
+                        (item ?: SchafkopfModifier(configId = configId, name = name, sortOrder = order)).copy(
                             name = name,
                             icon = icon,
                             effectType = effectType,
                             effectValue = value,
-                            displayLocation = displayLocation,
+                            sortOrder = order,
+                            displayLocation = if (effectType == ModifierEffectType.ADD_LAUFENDE) ModifierDisplayLocation.ALWAYS else if (selectedTriggers.isNotEmpty()) ModifierDisplayLocation.ALWAYS else displayLocation,
+                            triggerResult = triggerStr,
                         )
                     )
                 },
@@ -486,6 +461,17 @@ private fun ModifierDialog(
             }
         },
     )
+}
+
+private fun triggerLabel(triggerResult: String): String {
+    val hasSchwarz = "SCHWARZ" in triggerResult
+    val hasSchneider = "SCHNEIDER" in triggerResult
+    return when {
+        hasSchneider && hasSchwarz -> "Schneider & Schwarz"
+        hasSchwarz -> "Schwarz"
+        hasSchneider -> "Schneider"
+        else -> "Automatisch"
+    }
 }
 
 @Composable
@@ -525,8 +511,7 @@ private fun GameTypeRow(gameType: GameType, onToggle: (Boolean) -> Unit, onEdit:
             Text(gameType.name, fontWeight = FontWeight.Medium)
             Text(
                 buildString {
-                    append(gameType.category.displayName())
-                    append(" · ${gameType.baseValuePts} Pt")
+                    append("Reihenfolge: ${gameType.sortOrder} · ${gameType.category.displayName()} · ${gameType.baseValuePts} Pt")
                     if (gameType.minLaufende > 0) append(" · mind. ${gameType.minLaufende} Laufende")
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -550,8 +535,16 @@ private fun EditGameTypeDialog(
     var category by remember { mutableStateOf(gameType.category) }
     var baseValue by remember { mutableStateOf(gameType.baseValuePts.toString()) }
     var minLaufende by remember { mutableStateOf(gameType.minLaufende.toString()) }
+    var sortOrder by remember { mutableStateOf(gameType.sortOrder.toString()) }
     var categoryExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    // Ramsch-specific state
+    var ramschContraType by remember { mutableStateOf(gameType.ramschContraType) }
+    var ramschContraBonusPts by remember { mutableStateOf(gameType.ramschContraBonusPts.toString()) }
+    var ramschDurchmarschThreshold by remember { mutableStateOf(gameType.ramschDurchmarschThreshold.toString()) }
+    var ramschJungfrauEnabled by remember { mutableStateOf(gameType.ramschJungfrauEnabled) }
+    var ramschJungfrauStacks by remember { mutableStateOf(gameType.ramschJungfrauStacks) }
+    var ramschContraExpanded by remember { mutableStateOf(false) }
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -589,7 +582,7 @@ private fun EditGameTypeDialog(
                             .fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
-                        GameCategory.entries.filter { it != GameCategory.RAMSCH }.forEach { cat ->
+                        GameCategory.entries.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat.displayName()) },
                                 onClick = { category = cat; categoryExpanded = false },
@@ -611,6 +604,55 @@ private fun EditGameTypeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = sortOrder,
+                    onValueChange = { sortOrder = it },
+                    label = { Text("Reihenfolge") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (category == GameCategory.RAMSCH) {
+                    ExposedDropdownMenuBox(expanded = ramschContraExpanded, onExpandedChange = { ramschContraExpanded = it }) {
+                        OutlinedTextField(
+                            value = ramschContraType.displayName(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Ramsch Contra-Typ") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(ramschContraExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(expanded = ramschContraExpanded, onDismissRequest = { ramschContraExpanded = false }) {
+                            RamschContraType.entries.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type.displayName()) },
+                                    onClick = { ramschContraType = type; ramschContraExpanded = false },
+                                )
+                            }
+                        }
+                    }
+                    if (ramschContraType == RamschContraType.PERSONAL) {
+                        OutlinedTextField(
+                            value = ramschContraBonusPts,
+                            onValueChange = { ramschContraBonusPts = it },
+                            label = { Text("Contra-Bonus (Pt)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = ramschDurchmarschThreshold,
+                        onValueChange = { ramschDurchmarschThreshold = it },
+                        label = { Text("Durchmarsch-Schwelle (Augen)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SwitchRow("Jungfrau aktiviert", ramschJungfrauEnabled) { ramschJungfrauEnabled = it }
+                    if (ramschJungfrauEnabled) {
+                        SwitchRow("Jungfrau stapelt (×2^n)", ramschJungfrauStacks) { ramschJungfrauStacks = it }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -621,6 +663,12 @@ private fun EditGameTypeDialog(
                         category = category,
                         baseValuePts = baseValue.toIntOrNull() ?: gameType.baseValuePts,
                         minLaufende = minLaufende.toIntOrNull() ?: gameType.minLaufende,
+                        sortOrder = sortOrder.toIntOrNull() ?: gameType.sortOrder,
+                        ramschContraType = ramschContraType,
+                        ramschContraBonusPts = ramschContraBonusPts.toIntOrNull() ?: gameType.ramschContraBonusPts,
+                        ramschDurchmarschThreshold = ramschDurchmarschThreshold.toIntOrNull() ?: gameType.ramschDurchmarschThreshold,
+                        ramschJungfrauEnabled = ramschJungfrauEnabled,
+                        ramschJungfrauStacks = ramschJungfrauStacks,
                     ))
                 },
                 enabled = name.isNotBlank(),
@@ -651,7 +699,15 @@ private fun AddGameTypeDialog(
     var category by remember { mutableStateOf(GameCategory.SOLO) }
     var baseValue by remember { mutableStateOf("50") }
     var minLaufende by remember { mutableStateOf("3") }
+    var sortOrder by remember { mutableStateOf("99") }
     var categoryExpanded by remember { mutableStateOf(false) }
+    // Ramsch-specific state
+    var ramschContraType by remember { mutableStateOf(RamschContraType.NONE) }
+    var ramschContraBonusPts by remember { mutableStateOf("0") }
+    var ramschDurchmarschThreshold by remember { mutableStateOf("120") }
+    var ramschJungfrauEnabled by remember { mutableStateOf(false) }
+    var ramschJungfrauStacks by remember { mutableStateOf(false) }
+    var ramschContraExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -676,7 +732,7 @@ private fun AddGameTypeDialog(
                             .fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
-                        GameCategory.entries.filter { it != GameCategory.RAMSCH }.forEach { cat ->
+                        GameCategory.entries.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat.displayName()) },
                                 onClick = { category = cat; categoryExpanded = false },
@@ -698,6 +754,55 @@ private fun AddGameTypeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = sortOrder,
+                    onValueChange = { sortOrder = it },
+                    label = { Text("Reihenfolge") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (category == GameCategory.RAMSCH) {
+                    ExposedDropdownMenuBox(expanded = ramschContraExpanded, onExpandedChange = { ramschContraExpanded = it }) {
+                        OutlinedTextField(
+                            value = ramschContraType.displayName(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Ramsch Contra-Typ") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(ramschContraExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(expanded = ramschContraExpanded, onDismissRequest = { ramschContraExpanded = false }) {
+                            RamschContraType.entries.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type.displayName()) },
+                                    onClick = { ramschContraType = type; ramschContraExpanded = false },
+                                )
+                            }
+                        }
+                    }
+                    if (ramschContraType == RamschContraType.PERSONAL) {
+                        OutlinedTextField(
+                            value = ramschContraBonusPts,
+                            onValueChange = { ramschContraBonusPts = it },
+                            label = { Text("Contra-Bonus (Pt)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = ramschDurchmarschThreshold,
+                        onValueChange = { ramschDurchmarschThreshold = it },
+                        label = { Text("Durchmarsch-Schwelle (Augen)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SwitchRow("Jungfrau aktiviert", ramschJungfrauEnabled) { ramschJungfrauEnabled = it }
+                    if (ramschJungfrauEnabled) {
+                        SwitchRow("Jungfrau stapelt (×2^n)", ramschJungfrauStacks) { ramschJungfrauStacks = it }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -710,7 +815,12 @@ private fun AddGameTypeDialog(
                         baseValuePts = baseValue.toIntOrNull() ?: 50,
                         minLaufende = minLaufende.toIntOrNull() ?: 3,
                         isEnabled = true,
-                        sortOrder = 99,
+                        sortOrder = sortOrder.toIntOrNull() ?: 99,
+                        ramschContraType = ramschContraType,
+                        ramschContraBonusPts = ramschContraBonusPts.toIntOrNull() ?: 0,
+                        ramschDurchmarschThreshold = ramschDurchmarschThreshold.toIntOrNull() ?: 120,
+                        ramschJungfrauEnabled = ramschJungfrauEnabled,
+                        ramschJungfrauStacks = ramschJungfrauStacks,
                     ))
                 },
                 enabled = name.isNotBlank(),

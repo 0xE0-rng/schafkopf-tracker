@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.neondrift.schafkopf.domain.model.Player
+import eu.neondrift.schafkopf.ui.LocalDisplayInCents
+import eu.neondrift.schafkopf.ui.formatPts
 import eu.neondrift.schafkopf.ui.viewmodel.PlayerListViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -46,6 +48,7 @@ fun PlayerListScreen(
 ) {
     val viewModel = koinViewModel<PlayerListViewModel>()
     val players by viewModel.players.collectAsState()
+    val duplicateNameError by viewModel.duplicateNameError.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Player?>(null) }
@@ -146,6 +149,17 @@ fun PlayerListScreen(
             },
         )
     }
+
+    duplicateNameError?.let { name ->
+        AlertDialog(
+            onDismissRequest = { viewModel.clearDuplicateError() },
+            title = { Text("Name bereits vergeben") },
+            text = { Text("Ein Spieler mit dem Namen \"$name\" existiert bereits.") },
+            confirmButton = {
+                Button(onClick = { viewModel.clearDuplicateError() }) { Text("OK") }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -169,7 +183,7 @@ private fun PlayerRow(
         else
             MaterialTheme.colorScheme.error
         Text(
-            "${if (player.totalBalancePts >= 0) "+" else ""}${player.totalBalancePts} Pt",
+            formatPts(player.totalBalancePts, LocalDisplayInCents.current),
             color = balanceColor,
             fontWeight = FontWeight.Bold,
         )

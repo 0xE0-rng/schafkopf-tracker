@@ -68,16 +68,6 @@ fun CreateSessionSheet(
     var configDropdownExpanded by remember { mutableStateOf(false) }
     val selectedPlayerIds = remember { mutableStateListOf<Long>() }
     var newPlayerName by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        configs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val list = mutableListOf<GameConfig>()
-            rulesetRepository.observeAll().collect { list.addAll(it); return@collect }
-            list
-        }
-        // simpler approach: collect once
-    }
-
     LaunchedEffect(Unit) {
         rulesetRepository.observeAll().collect { list ->
             configs = list

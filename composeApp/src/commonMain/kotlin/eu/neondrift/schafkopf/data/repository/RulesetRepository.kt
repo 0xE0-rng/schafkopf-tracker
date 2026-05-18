@@ -39,6 +39,8 @@ class RulesetRepository(
             laufende_unit_pts = config.laufendeUnitPts.toLong(),
             schneider_bonus_pts = config.schneiderBonusPts.toLong(),
             schwarz_bonus_pts = config.schwarzBonusPts.toLong(),
+            schneider_icon = config.schneiderIcon,
+            schwarz_icon = config.schwarzIcon,
             ramsch_enabled = if (config.ramschEnabled) 1L else 0L,
             ramsch_contra_type = config.ramschContraType.name,
             ramsch_contra_bonus_pts = config.ramschContraBonusPts.toLong(),
@@ -56,6 +58,8 @@ class RulesetRepository(
             laufende_unit_pts = config.laufendeUnitPts.toLong(),
             schneider_bonus_pts = config.schneiderBonusPts.toLong(),
             schwarz_bonus_pts = config.schwarzBonusPts.toLong(),
+            schneider_icon = config.schneiderIcon,
+            schwarz_icon = config.schwarzIcon,
             ramsch_enabled = if (config.ramschEnabled) 1L else 0L,
             ramsch_contra_type = config.ramschContraType.name,
             ramsch_contra_bonus_pts = config.ramschContraBonusPts.toLong(),
@@ -88,6 +92,11 @@ class RulesetRepository(
             is_sie = if (gameType.isSie) 1L else 0L,
             is_enabled = if (gameType.isEnabled) 1L else 0L,
             sort_order = gameType.sortOrder.toLong(),
+            ramsch_contra_type = gameType.ramschContraType.name,
+            ramsch_contra_bonus_pts = gameType.ramschContraBonusPts.toLong(),
+            ramsch_durchmarsch_threshold = gameType.ramschDurchmarschThreshold.toLong(),
+            ramsch_jungfrau_enabled = if (gameType.ramschJungfrauEnabled) 1L else 0L,
+            ramsch_jungfrau_stacks = if (gameType.ramschJungfrauStacks) 1L else 0L,
         )
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
     }
@@ -101,6 +110,11 @@ class RulesetRepository(
             is_sie = if (gameType.isSie) 1L else 0L,
             is_enabled = if (gameType.isEnabled) 1L else 0L,
             sort_order = gameType.sortOrder.toLong(),
+            ramsch_contra_type = gameType.ramschContraType.name,
+            ramsch_contra_bonus_pts = gameType.ramschContraBonusPts.toLong(),
+            ramsch_durchmarsch_threshold = gameType.ramschDurchmarschThreshold.toLong(),
+            ramsch_jungfrau_enabled = if (gameType.ramschJungfrauEnabled) 1L else 0L,
+            ramsch_jungfrau_stacks = if (gameType.ramschJungfrauStacks) 1L else 0L,
             id = gameType.id,
         )
     }
@@ -130,6 +144,8 @@ class RulesetRepository(
         laufendeUnitPts = laufende_unit_pts.toInt(),
         schneiderBonusPts = schneider_bonus_pts.toInt(),
         schwarzBonusPts = schwarz_bonus_pts.toInt(),
+        schneiderIcon = schneider_icon,
+        schwarzIcon = schwarz_icon,
         ramschEnabled = ramsch_enabled != 0L,
         ramschContraType = runCatching { RamschContraType.valueOf(ramsch_contra_type) }.getOrDefault(RamschContraType.NONE),
         ramschContraBonusPts = ramsch_contra_bonus_pts.toInt(),
@@ -148,5 +164,10 @@ class RulesetRepository(
         isSie = is_sie != 0L,
         isEnabled = is_enabled != 0L,
         sortOrder = sort_order.toInt(),
+        ramschContraType = runCatching { RamschContraType.valueOf(ramsch_contra_type) }.getOrDefault(RamschContraType.NONE),
+        ramschContraBonusPts = ramsch_contra_bonus_pts.toInt(),
+        ramschDurchmarschThreshold = ramsch_durchmarsch_threshold.toInt(),
+        ramschJungfrauEnabled = ramsch_jungfrau_enabled != 0L,
+        ramschJungfrauStacks = ramsch_jungfrau_stacks != 0L,
     )
 }

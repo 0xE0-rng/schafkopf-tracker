@@ -27,11 +27,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import eu.neondrift.schafkopf.data.repository.PlayerRepository
 import eu.neondrift.schafkopf.data.repository.RoundRepository
 import eu.neondrift.schafkopf.data.repository.SessionRepository
 import eu.neondrift.schafkopf.domain.model.RoundPayment
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
+import eu.neondrift.schafkopf.ui.LocalDisplayInCents
+import eu.neondrift.schafkopf.ui.formatPts
 import eu.neondrift.schafkopf.ui.viewmodel.RoundSummary
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -48,7 +51,9 @@ fun RoundDetailSheet(
     val scope = rememberCoroutineScope()
     val roundRepository = koinInject<RoundRepository>()
     val sessionRepository = koinInject<SessionRepository>()
+    val playerRepository = koinInject<PlayerRepository>()
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val displayInCents = LocalDisplayInCents.current
 
     val round = roundSummary.round
     val payments = roundSummary.payments
@@ -63,7 +68,7 @@ fun RoundDetailSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Rundendetails", style = MaterialTheme.typography.titleLarge)
+            Text("Spieldetails", style = MaterialTheme.typography.titleLarge)
             HorizontalDivider()
 
             Row(
@@ -102,12 +107,8 @@ fun RoundDetailSheet(
             ) {
                 Text("Ergebnis")
                 val resultText = when (round.result) {
-                    RoundResult.WIN -> "Gewonnen"
-                    RoundResult.WIN_SCHNEIDER -> "Gewonnen (Schneider)"
-                    RoundResult.WIN_SCHWARZ -> "Gewonnen (Schwarz)"
-                    RoundResult.LOSS -> "Verloren"
-                    RoundResult.LOSS_SCHNEIDER -> "Verloren (Schneider)"
-                    RoundResult.LOSS_SCHWARZ -> "Verloren (Schwarz)"
+                    RoundResult.WIN, RoundResult.WIN_SCHNEIDER, RoundResult.WIN_SCHWARZ -> "Gewonnen"
+                    RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER, RoundResult.LOSS_SCHWARZ -> "Verloren"
                 }
                 Text(resultText, fontWeight = FontWeight.Bold)
             }
@@ -122,14 +123,19 @@ fun RoundDetailSheet(
                 }
             }
 
-            if (round.appliedModifiers.isNotEmpty()) {
+            val displayModifiers = round.appliedModifiers.filter {
+                it.effectType != eu.neondrift.schafkopf.domain.model.ModifierEffectType.ADD_LAUFENDE
+            }
+            if (displayModifiers.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Multiplikatoren")
+                    Text("Modifikatoren")
                     Text(
-                        round.appliedModifiers.joinToString(", ") { it.modifierName },
+                        displayModifiers.joinToString(", ") {
+                            if (it.modifierIcon.isNotEmpty()) "${it.modifierIcon} ${it.modifierName}" else it.modifierName
+                        },
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -140,7 +146,11 @@ fun RoundDetailSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Wert")
-                Text("${round.valuePts} Pt", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    formatPts(round.valuePts, displayInCents, signed = false),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             HorizontalDivider()
@@ -159,7 +169,7 @@ fun RoundDetailSheet(
                     else
                         MaterialTheme.colorScheme.error
                     Text(
-                        "${if (payment.amountPts >= 0) "+" else ""}${payment.amountPts} Pt",
+                        formatPts(payment.amountPts, displayInCents),
                         color = color,
                         fontWeight = FontWeight.Bold,
                     )
@@ -173,7 +183,7 @@ fun RoundDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) {
-                Text("Runde löschen")
+                Text("Spiel löschen")
             }
         }
     }
@@ -181,20 +191,20 @@ fun RoundDetailSheet(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Runde löschen?") },
-            text = { Text("Diese Runde wird unwiderruflich gelöscht und die Punkte zurückgesetzt.") },
+            title = { Text("Spiel löschen?") },
+            text = { Text("Dieses Spiel wird unwiderruflich gelöscht und die Punkte zurückgesetzt.") },
             confirmButton = {
                 Button(
                     onClick = {
                         scope.launch {
-                            // Reverse payments
                             val paysToReverse = roundSummary.payments
                             for (payment in paysToReverse) {
-                                sessionRepository.updatePlayerBalance(
+                                sessionRepository.reversePlayerBalance(
                                     sessionId = round.sessionId,
                                     playerId = payment.playerId,
                                     deltaPts = -payment.amountPts,
                                 )
+                                playerRepository.updateBalance(payment.playerId, -payment.amountPts)
                             }
                             roundRepository.delete(round.id)
                             showDeleteDialog = false

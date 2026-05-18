@@ -13,6 +13,11 @@ data class PlayerDetailState(
     val player: Player? = null,
     val sessionCount: Long = 0,
     val roundCount: Long = 0,
+    val winCount: Long = 0,
+    val lossCount: Long = 0,
+    val bestGame: Long? = null,
+    val worstGame: Long? = null,
+    val balanceHistory: List<Int> = emptyList(),
 )
 
 class PlayerDetailViewModel(
@@ -28,7 +33,31 @@ class PlayerDetailViewModel(
             val player = playerRepository.getById(playerId)
             val sessionCount = playerRepository.getSessionCount(playerId)
             val roundCount = playerRepository.getRoundCount(playerId)
-            _state.update { it.copy(player = player, sessionCount = sessionCount, roundCount = roundCount) }
+            val winCount = playerRepository.getWinCount(playerId)
+            val lossCount = playerRepository.getLossCount(playerId)
+            val bestGame = playerRepository.getBestGame(playerId)
+            val worstGame = playerRepository.getWorstGame(playerId)
+            val payments = playerRepository.getPaymentHistory(playerId)
+            val balanceHistory = buildList {
+                add(0)
+                var running = 0
+                payments.forEach { amount ->
+                    running += amount
+                    add(running)
+                }
+            }
+            _state.update {
+                it.copy(
+                    player = player,
+                    sessionCount = sessionCount,
+                    roundCount = roundCount,
+                    winCount = winCount,
+                    lossCount = lossCount,
+                    bestGame = bestGame,
+                    worstGame = worstGame,
+                    balanceHistory = balanceHistory,
+                )
+            }
         }
     }
 

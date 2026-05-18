@@ -42,6 +42,8 @@ data class GameConfig(
     val laufendeUnitPts: Int = 10,
     val schneiderBonusPts: Int = 10,
     val schwarzBonusPts: Int = 10,
+    val schneiderIcon: String = "✂️",
+    val schwarzIcon: String = "☠️",
     val ramschEnabled: Boolean = true,
     val ramschContraType: RamschContraType = RamschContraType.NONE,
     val ramschContraBonusPts: Int = 0,
@@ -52,7 +54,7 @@ data class GameConfig(
 
 enum class RamschContraType { NONE, GLOBAL, PERSONAL }
 
-enum class ModifierEffectType { MULTIPLY, ADD_FLAT }
+enum class ModifierEffectType { MULTIPLY, ADD_FLAT, ADD_LAUFENDE }
 
 enum class ModifierDisplayLocation { ALWAYS, OVERFLOW }
 
@@ -67,7 +69,12 @@ data class Modifier(
     val sortOrder: Int = 0,
     val requiresModifierId: Long? = null,
     val icon: String = "",
-)
+    val triggerResult: String = "",
+) {
+    fun triggeredByResults(): Set<RoundResult> =
+        if (triggerResult.isEmpty()) emptySet()
+        else triggerResult.split(",").mapNotNull { runCatching { RoundResult.valueOf(it.trim()) }.getOrNull() }.toSet()
+}
 
 data class AppliedModifier(
     val modifierId: Long,
@@ -87,6 +94,11 @@ data class GameType(
     val isSie: Boolean = false,
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
+    val ramschContraType: RamschContraType = RamschContraType.NONE,
+    val ramschContraBonusPts: Int = 0,
+    val ramschDurchmarschThreshold: Int = 120,
+    val ramschJungfrauEnabled: Boolean = false,
+    val ramschJungfrauStacks: Boolean = false,
 )
 
 enum class GameCategory {

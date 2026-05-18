@@ -36,6 +36,7 @@ sealed class RoundInput {
         val isDurchmarsch: Boolean,
         val contraPlayerIds: Set<Long>,
         val jungfrauPlayerIds: Set<Long>,
+        val klopfenPlayerIds: Set<Long> = emptySet(),
     ) : RoundInput()
 }
 
@@ -73,27 +74,13 @@ object ScoreCalculator {
 
         var value = gameType.baseValuePts
 
-        // Laufende bonus
-        if (input.laufende >= gameType.minLaufende) {
-            value += input.laufende * config.laufendeUnitPts
-        }
-
-        // Schneider/Schwarz flat bonus
-        when (input.result) {
-            RoundResult.WIN_SCHNEIDER, RoundResult.LOSS_SCHNEIDER -> {
-                value += config.schneiderBonusPts
-            }
-            RoundResult.WIN_SCHWARZ, RoundResult.LOSS_SCHWARZ -> {
-                value += config.schneiderBonusPts + config.schwarzBonusPts
-            }
-            else -> {}
-        }
-
-        // Apply modifiers in sort order (multiply/add-flat)
+        // Apply all modifiers in list order — ordering is determined by the caller (sortOrder from ruleset)
+        // ADD_LAUFENDE: unitPts × laufendeCount, only when the modifier is included (i.e. count >= minLaufende)
         for (modifier in input.appliedModifiers) {
             when (modifier.effectType) {
                 ModifierEffectType.MULTIPLY -> value *= modifier.effectValue
                 ModifierEffectType.ADD_FLAT -> value += modifier.effectValue
+                ModifierEffectType.ADD_LAUFENDE -> value += modifier.effectValue * input.laufende
             }
         }
 
@@ -108,15 +95,10 @@ object ScoreCalculator {
                 val declarers = listOfNotNull(input.declarerId, input.partnerId)
                 val defenders = input.playerIds.filter { it !in declarers }
                 for (d in declarers) {
-                    for (def in defenders) {
-                        if (isWin) {
-                            payments[d] = (payments[d] ?: 0) + value
-                            payments[def] = (payments[def] ?: 0) - value
-                        } else {
-                            payments[d] = (payments[d] ?: 0) - value
-                            payments[def] = (payments[def] ?: 0) + value
-                        }
-                    }
+                    payments[d] = if (isWin) value else -value
+                }
+                for (def in defenders) {
+                    payments[def] = if (isWin) -value else value
                 }
             }
             GameCategory.WENZ, GameCategory.GEIER, GameCategory.SOLO, GameCategory.CUSTOM -> {
@@ -139,6 +121,11 @@ object ScoreCalculator {
         val config = input.config
         val gameType = input.gameType
         var value = gameType.baseValuePts
+
+        // Each player who knocked doubles the stake
+        if (input.klopfenPlayerIds.isNotEmpty()) {
+            value = value shl input.klopfenPlayerIds.size
+        }
 
         val others = input.playerIds.filter { it != input.loserId }
 
@@ -256,12 +243,4 @@ object ScoreCalculator {
         return transfers
     }
 
-    fun Int.toCentsDisplay(numerator: Int, denominator: Int): String {
-        return if (numerator == 1 && denominator == 1) {
-            "${this}pt"
-        } else {
-            val cents = this * numerator / denominator
-            "${cents}ct"
-        }
-    }
 }

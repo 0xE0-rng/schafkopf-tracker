@@ -102,8 +102,35 @@ class SessionRepository(private val db: SchafkopfDatabase) {
         )
     }
 
+    suspend fun reversePlayerBalance(sessionId: Long, playerId: Long, deltaPts: Int) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.updateSessionPlayerBalanceAny(
+            balance_pts = deltaPts.toLong(),
+            session_id = sessionId,
+            player_id = playerId,
+        )
+    }
+
+    suspend fun reactivatePlayer(sessionId: Long, playerId: Long) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.reactivatePlayer(session_id = sessionId, player_id = playerId)
+    }
+
+    suspend fun delete(sessionId: Long) = withContext(Dispatchers.IO) {
+        // Reverse global player balances before deletion
+        val sessionPlayers = db.schafkopfQueries.selectAllSessionPlayers(sessionId).executeAsList()
+        for (sp in sessionPlayers) {
+            if (sp.balance_pts != 0L) {
+                db.schafkopfQueries.updatePlayerBalance(-sp.balance_pts, sp.player_id)
+            }
+        }
+        db.schafkopfQueries.deleteSession(sessionId)
+    }
+
     suspend fun rename(sessionId: Long, name: String) = withContext(Dispatchers.IO) {
         db.schafkopfQueries.renameSession(name, sessionId)
+    }
+
+    suspend fun updatePointValue(sessionId: Long, numerator: Int, denominator: Int = 1) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.updateSessionPointValue(numerator.toLong(), denominator.toLong(), sessionId)
     }
 
     suspend fun unfinish(sessionId: Long) = withContext(Dispatchers.IO) {

@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.neondrift.schafkopf.data.DefaultRuleset
+import eu.neondrift.schafkopf.data.repository.ModifierRepository
 import eu.neondrift.schafkopf.data.repository.RulesetRepository
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import kotlinx.coroutines.flow.stateIn
@@ -55,6 +56,7 @@ fun RulesetListScreen(
     onBack: () -> Unit = {},
 ) {
     val rulesetRepository = koinInject<RulesetRepository>()
+    val modifierRepository = koinInject<ModifierRepository>()
     val scope = rememberCoroutineScope()
     val configs by rulesetRepository.observeAll()
         .collectAsState(emptyList())
@@ -88,8 +90,12 @@ fun RulesetListScreen(
                             rulesetRepository.getGameTypes(sourceId).forEach { gt ->
                                 rulesetRepository.insertGameType(gt.copy(id = 0, configId = newId))
                             }
+                            modifierRepository.getByConfig(sourceId).forEach { m ->
+                                modifierRepository.insert(m.copy(id = 0, configId = newId))
+                            }
                         } else {
                             DefaultRuleset.gameTypes(newId).forEach { rulesetRepository.insertGameType(it) }
+                            DefaultRuleset.modifiers(newId).forEach { modifierRepository.insert(it) }
                         }
                         onRulesetClick(newId)
                     }

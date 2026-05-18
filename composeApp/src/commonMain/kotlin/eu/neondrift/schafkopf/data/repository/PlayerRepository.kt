@@ -23,6 +23,14 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
         db.schafkopfQueries.selectById(id).executeAsOneOrNull()?.toPlayer()
     }
 
+    suspend fun existsByName(name: String): Boolean = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectByName(name).executeAsList().isNotEmpty()
+    }
+
+    suspend fun getByNameExact(name: String): Player? = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectByName(name).executeAsList().firstOrNull()?.toPlayer()
+    }
+
     suspend fun insert(name: String): Long = withContext(Dispatchers.IO) {
         db.schafkopfQueries.insertPlayer(name, Clock.System.now().toEpochMilliseconds())
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
@@ -42,6 +50,26 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
 
     suspend fun updateBalance(playerId: Long, deltaPts: Int) = withContext(Dispatchers.IO) {
         db.schafkopfQueries.updatePlayerBalance(deltaPts.toLong(), playerId)
+    }
+
+    suspend fun getPaymentHistory(playerId: Long): List<Int> = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectPlayerPaymentHistory(playerId).executeAsList().map { it.toInt() }
+    }
+
+    suspend fun getWinCount(playerId: Long): Long = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectPlayerWinCount(playerId).executeAsOne()
+    }
+
+    suspend fun getLossCount(playerId: Long): Long = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectPlayerLossCount(playerId).executeAsOne()
+    }
+
+    suspend fun getBestGame(playerId: Long): Long? = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectPlayerBestGame(playerId).executeAsOneOrNull()?.value_
+    }
+
+    suspend fun getWorstGame(playerId: Long): Long? = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectPlayerWorstGame(playerId).executeAsOneOrNull()?.value_
     }
 
     private fun eu.neondrift.schafkopf.db.Player.toPlayer() = Player(

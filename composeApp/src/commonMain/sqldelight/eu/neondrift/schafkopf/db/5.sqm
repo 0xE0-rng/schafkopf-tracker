@@ -1,0 +1,9 @@
+ALTER TABLE modifier ADD COLUMN trigger_result TEXT NOT NULL DEFAULT '';
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, icon, trigger_result)
+SELECT id, 'Schneider', 'ADD_FLAT', schneider_bonus_pts, 'ALWAYS', 1, 1, '✂️', 'WIN_SCHNEIDER,LOSS_SCHNEIDER,WIN_SCHWARZ,LOSS_SCHWARZ'
+FROM game_config;
+
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, icon, trigger_result)
+SELECT id, 'Schwarz', 'ADD_FLAT', schwarz_bonus_pts, 'ALWAYS', 1, 2, '☠️', 'WIN_SCHWARZ,LOSS_SCHWARZ'
+FROM game_config;

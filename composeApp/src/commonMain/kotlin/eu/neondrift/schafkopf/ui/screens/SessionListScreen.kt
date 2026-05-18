@@ -3,6 +3,7 @@ package eu.neondrift.schafkopf.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import eu.neondrift.schafkopf.domain.model.SessionStatus
+import eu.neondrift.schafkopf.ui.LocalDisplayInCents
+import eu.neondrift.schafkopf.ui.formatPts
 import eu.neondrift.schafkopf.ui.viewmodel.SessionListViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionSummary
 import kotlinx.datetime.TimeZone
@@ -130,10 +133,13 @@ private fun SessionCard(
     val session = summary.session
     val players = summary.players
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -163,6 +169,7 @@ private fun SessionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
+            val displayInCents = LocalDisplayInCents.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 players.forEach { player ->
                     val balanceColor = if (player.balancePts >= 0)
@@ -172,7 +179,7 @@ private fun SessionCard(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(player.playerName, style = MaterialTheme.typography.labelSmall)
                         Text(
-                            "${if (player.balancePts >= 0) "+" else ""}${player.balancePts}",
+                            formatPts(player.balancePts, displayInCents),
                             style = MaterialTheme.typography.labelSmall,
                             color = balanceColor,
                             fontWeight = FontWeight.Bold,
@@ -181,5 +188,6 @@ private fun SessionCard(
                 }
             }
         }
+    }
     }
 }

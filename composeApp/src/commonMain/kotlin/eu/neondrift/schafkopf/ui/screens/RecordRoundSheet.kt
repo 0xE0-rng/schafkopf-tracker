@@ -16,14 +16,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -54,9 +50,10 @@ import androidx.compose.ui.unit.dp
 import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameType
 import eu.neondrift.schafkopf.domain.model.Modifier as SchafkopfModifier
-import eu.neondrift.schafkopf.domain.model.ModifierDisplayLocation
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
+import eu.neondrift.schafkopf.ui.LocalDisplayInCents
+import eu.neondrift.schafkopf.ui.formatPts
 import eu.neondrift.schafkopf.ui.viewmodel.RecordRoundStep
 import eu.neondrift.schafkopf.ui.viewmodel.RecordRoundViewModel
 import org.koin.compose.viewmodel.koinViewModel
@@ -152,6 +149,7 @@ fun RecordRoundSheet(
                         isDurchmarsch = state.isDurchmarsch,
                         contraPlayerIds = state.ramschContraPlayerIds,
                         jungfrauPlayerIds = state.ramschJungfrauPlayerIds,
+                        klopfenPlayerIds = state.ramschKlopfenPlayerIds,
                         jungfrauEnabled = state.config?.ramschJungfrauEnabled ?: false,
                         contraType = state.config?.ramschContraType?.name ?: "NONE",
                         previewValuePts = state.previewValuePts,
@@ -159,6 +157,7 @@ fun RecordRoundSheet(
                         onToggleDurchmarsch = viewModel::toggleDurchmarsch,
                         onToggleContra = viewModel::toggleRamschContra,
                         onToggleJungfrau = viewModel::toggleRamschJungfrau,
+                        onToggleKlopfen = viewModel::toggleRamschKlopfen,
                         onConfirm = viewModel::confirm,
                     )
                 }
@@ -173,6 +172,7 @@ private fun GameTypeStepContent(
     gameTypes: List<GameType>,
     onSelect: (GameType) -> Unit,
 ) {
+    val displayInCents = LocalDisplayInCents.current
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -190,7 +190,7 @@ private fun GameTypeStepContent(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(gt.name, fontWeight = FontWeight.Bold)
                     Text(
-                        "${gt.baseValuePts} Pt",
+                        formatPts(gt.baseValuePts, displayInCents, signed = false),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -207,8 +207,9 @@ private fun SittingOutStepContent(
     selectedId: Long?,
     onSelect: (Long) -> Unit,
 ) {
+    val currentId = selectedId ?: suggestedId
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val selected = players.find { it.playerId == (selectedId ?: suggestedId) }
+        val selected = players.find { it.playerId == currentId }
         if (selected != null) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -219,13 +220,19 @@ private fun SittingOutStepContent(
                     Text(selected.playerName, style = MaterialTheme.typography.headlineSmall)
                 }
             }
+            Button(
+                onClick = { onSelect(selected.playerId) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Weiter mit ${selected.playerName}")
+            }
         }
         Text("Ändern:", style = MaterialTheme.typography.labelMedium)
         players.forEach { player ->
             OutlinedButton(
                 onClick = { onSelect(player.playerId) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = if (player.playerId == (selectedId ?: suggestedId))
+                colors = if (player.playerId == currentId)
                     ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 else
                     ButtonDefaults.outlinedButtonColors(),
@@ -286,7 +293,7 @@ private fun DeclarerStepContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ResultStepContent(
     players: List<SessionPlayer>,
@@ -301,10 +308,7 @@ private fun ResultStepContent(
     onToggleModifier: (Long) -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val alwaysModifiers = modifiers.filter { it.displayLocation == ModifierDisplayLocation.ALWAYS }
-    val overflowModifiers = modifiers.filter { it.displayLocation == ModifierDisplayLocation.OVERFLOW }
-    var showOverflow by remember { mutableStateOf(false) }
-
+    val displayInCents = LocalDisplayInCents.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Win/Loss
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -320,10 +324,10 @@ private fun ResultStepContent(
             ) { Text("Verloren") }
         }
 
-        // Schneider/Schwarz chips + overflow menu
+        // All chips: Schneider, Schwarz, then all modifiers (always + overflow)
         if (result != null) {
             val isWin = result == RoundResult.WIN || result == RoundResult.WIN_SCHNEIDER || result == RoundResult.WIN_SCHWARZ
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(
                     selected = result == (if (isWin) RoundResult.WIN_SCHNEIDER else RoundResult.LOSS_SCHNEIDER) ||
                         result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
@@ -353,35 +357,14 @@ private fun ResultStepContent(
                     },
                     label = { Text("Schwarz") },
                 )
-                if (overflowModifiers.isNotEmpty()) {
-                    Box {
-                        IconButton(onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Weitere Modifikatoren")
-                        }
-                        DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                            overflowModifiers.forEach { mod ->
-                                val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(mod.name)
-                                            Checkbox(
-                                                checked = mod.id in appliedModifierIds,
-                                                onCheckedChange = null,
-                                                enabled = requirementMet,
-                                            )
-                                        }
-                                    },
-                                    onClick = { if (requirementMet) onToggleModifier(mod.id) },
-                                    enabled = requirementMet,
-                                )
-                            }
-                        }
-                    }
+                modifiers.forEach { mod ->
+                    val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
+                    FilterChip(
+                        selected = mod.id in appliedModifierIds,
+                        onClick = { if (requirementMet) onToggleModifier(mod.id) },
+                        enabled = requirementMet,
+                        label = { Text(if (mod.icon.isNotEmpty()) "${mod.icon} ${mod.name}" else mod.name) },
+                    )
                 }
             }
         }
@@ -404,24 +387,6 @@ private fun ResultStepContent(
             }
         }
 
-        // ALWAYS modifiers (Kontra, Re, Klopfen, etc.)
-        alwaysModifiers.forEach { mod ->
-            val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
-            if (requirementMet) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(mod.name)
-                    Switch(
-                        checked = mod.id in appliedModifierIds,
-                        onCheckedChange = { onToggleModifier(mod.id) },
-                    )
-                }
-            }
-        }
-
         // Value preview
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -429,7 +394,7 @@ private fun ResultStepContent(
         ) {
             Box(modifier = Modifier.padding(12.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    "$previewValuePts Pt pro Spieler",
+                    "${formatPts(previewValuePts, displayInCents, signed = false)} pro Spieler",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -453,6 +418,7 @@ private fun RamschResultStepContent(
     isDurchmarsch: Boolean,
     contraPlayerIds: Set<Long>,
     jungfrauPlayerIds: Set<Long>,
+    klopfenPlayerIds: Set<Long>,
     jungfrauEnabled: Boolean,
     contraType: String,
     previewValuePts: Int,
@@ -460,9 +426,11 @@ private fun RamschResultStepContent(
     onToggleDurchmarsch: () -> Unit,
     onToggleContra: (Long) -> Unit,
     onToggleJungfrau: (Long) -> Unit,
+    onToggleKlopfen: (Long) -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val displayInCents = LocalDisplayInCents.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,52 +440,37 @@ private fun RamschResultStepContent(
             Switch(checked = isDurchmarsch, onCheckedChange = { onToggleDurchmarsch() })
         }
 
-        if (!isDurchmarsch) {
-            Text("Verlierer (hat die meisten Augen):", style = MaterialTheme.typography.labelMedium)
-        } else {
-            Text("Durchmarsch-Gewinner:", style = MaterialTheme.typography.labelMedium)
-        }
+        val loserLabel = if (isDurchmarsch) "Gewinner" else "Verlierer"
         players.forEach { player ->
-            OutlinedButton(
-                onClick = { onSetLoser(player.playerId) },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = if (player.playerId == loserId)
-                    ButtonDefaults.buttonColors()
-                else
-                    ButtonDefaults.outlinedButtonColors(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(player.playerName)
-            }
-        }
-
-        if (contraType != "NONE") {
-            Text("Contra:", style = MaterialTheme.typography.labelMedium)
-            players.forEach { player ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = player.playerId in contraPlayerIds,
-                        onCheckedChange = { onToggleContra(player.playerId) },
+                Text(player.playerName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                FilterChip(
+                    selected = player.playerId == loserId,
+                    onClick = { onSetLoser(player.playerId) },
+                    label = { Text(loserLabel) },
+                )
+                FilterChip(
+                    selected = player.playerId in klopfenPlayerIds,
+                    onClick = { onToggleKlopfen(player.playerId) },
+                    label = { Text("🤜 Klopfen") },
+                )
+                if (jungfrauEnabled) {
+                    FilterChip(
+                        selected = player.playerId in jungfrauPlayerIds,
+                        onClick = { onToggleJungfrau(player.playerId) },
+                        label = { Text("Jungfrau") },
                     )
-                    Text(player.playerName)
                 }
-            }
-        }
-
-        if (jungfrauEnabled) {
-            Text("Jungfrau (keine Stiche):", style = MaterialTheme.typography.labelMedium)
-            players.forEach { player ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = player.playerId in jungfrauPlayerIds,
-                        onCheckedChange = { onToggleJungfrau(player.playerId) },
+                if (contraType != "NONE") {
+                    FilterChip(
+                        selected = player.playerId in contraPlayerIds,
+                        onClick = { onToggleContra(player.playerId) },
+                        label = { Text("Contra") },
                     )
-                    Text(player.playerName)
                 }
             }
         }
@@ -528,7 +481,7 @@ private fun RamschResultStepContent(
         ) {
             Box(modifier = Modifier.padding(12.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    "$previewValuePts Pt",
+                    formatPts(previewValuePts, displayInCents, signed = false),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )

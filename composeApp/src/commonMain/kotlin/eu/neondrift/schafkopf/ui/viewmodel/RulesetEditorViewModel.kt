@@ -7,7 +7,10 @@ import eu.neondrift.schafkopf.data.repository.RulesetRepository
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import eu.neondrift.schafkopf.domain.model.GameType
 import eu.neondrift.schafkopf.domain.model.Modifier
+import eu.neondrift.schafkopf.domain.model.GameCategory
+import eu.neondrift.schafkopf.domain.model.ModifierEffectType
 import eu.neondrift.schafkopf.domain.model.RamschContraType
+import eu.neondrift.schafkopf.domain.parseRulesetYaml
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -20,6 +23,7 @@ data class RulesetEditorState(
     val isSaved: Boolean = false,
     val isDefault: Boolean = false,
     val defaultSnackbarVisible: Boolean = false,
+    val yamlError: String? = null,
 )
 
 class RulesetEditorViewModel(
@@ -45,6 +49,27 @@ class RulesetEditorViewModel(
                 )
             }
         }
+    }
+
+    fun reload() {
+        viewModelScope.launch {
+            val config = rulesetRepository.getById(configId)
+            val gameTypes = rulesetRepository.getGameTypes(configId)
+            val modifiers = modifierRepository.getByConfig(configId)
+            _state.update { s ->
+                s.copy(
+                    config = config,
+                    gameTypes = gameTypes,
+                    modifiers = modifiers,
+                    isDefault = config?.isDefault ?: false,
+                    isSaved = false,
+                )
+            }
+        }
+    }
+
+    fun clearSaved() {
+        _state.update { s -> s.copy(isSaved = false) }
     }
 
     fun updateConfig(config: GameConfig) {
@@ -130,8 +155,6 @@ class RulesetEditorViewModel(
         val sb = StringBuilder()
         sb.appendLine("name: ${config.name}")
         sb.appendLine("laufende_unit_pts: ${config.laufendeUnitPts}")
-        sb.appendLine("schneider_bonus_pts: ${config.schneiderBonusPts}")
-        sb.appendLine("schwarz_bonus_pts: ${config.schwarzBonusPts}")
         sb.appendLine("ramsch:")
         sb.appendLine("  enabled: ${config.ramschEnabled}")
         sb.appendLine("  contra_type: ${config.ramschContraType.name}")
@@ -148,8 +171,14 @@ class RulesetEditorViewModel(
             for (m in s.modifiers) {
                 sb.appendLine("  - name: ${m.name}")
                 if (m.icon.isNotEmpty()) sb.appendLine("    icon: ${m.icon}")
-                sb.appendLine("    effect: ${m.effectType.name.lowercase()}(${m.effectValue})")
-                sb.appendLine("    display: ${m.displayLocation.name.lowercase()}")
+                val effectStr = when (m.effectType) {
+                    ModifierEffectType.MULTIPLY -> "multiply(${m.effectValue})"
+                    ModifierEffectType.ADD_FLAT -> "add_flat(${m.effectValue})"
+                    ModifierEffectType.ADD_LAUFENDE -> "add_laufende(${m.effectValue})"
+                }
+                sb.appendLine("    effect: $effectStr")
+                if (m.triggerResult.isNotEmpty()) sb.appendLine("    trigger: ${m.triggerResult}")
+                else sb.appendLine("    display: ${m.displayLocation.name.lowercase()}")
                 sb.appendLine("    enabled: ${m.isEnabled}")
             }
         }
@@ -161,8 +190,49 @@ class RulesetEditorViewModel(
             if (gt.minLaufende > 0) sb.appendLine("    min_laufende: ${gt.minLaufende}")
             if (gt.isSie) sb.appendLine("    sie: true")
             sb.appendLine("    enabled: ${gt.isEnabled}")
+            if (gt.category == GameCategory.RAMSCH) {
+                sb.appendLine("    ramsch_contra_type: ${gt.ramschContraType.name}")
+                if (gt.ramschContraType == RamschContraType.PERSONAL) {
+                    sb.appendLine("    ramsch_contra_bonus_pts: ${gt.ramschContraBonusPts}")
+                }
+                sb.appendLine("    ramsch_durchmarsch_threshold: ${gt.ramschDurchmarschThreshold}")
+                sb.appendLine("    ramsch_jungfrau_enabled: ${gt.ramschJungfrauEnabled}")
+                if (gt.ramschJungfrauEnabled) {
+                    sb.appendLine("    ramsch_jungfrau_stacks: ${gt.ramschJungfrauStacks}")
+                }
+            }
         }
         return sb.toString().trimEnd()
+    }
+
+    fun applyYaml(yaml: String) {
+        val parsed = parseRulesetYaml(yaml, configId)
+        if (parsed == null) {
+            _state.update { s -> s.copy(yamlError = "Ungültiges YAML") }
+            return
+        }
+        viewModelScope.launch {
+            rulesetRepository.update(parsed.config)
+            for (existing in modifierRepository.getByConfig(configId)) modifierRepository.delete(existing.id)
+            for (modifier in parsed.modifiers) modifierRepository.insert(modifier)
+            for (existing in rulesetRepository.getGameTypes(configId)) rulesetRepository.deleteGameType(existing.id)
+            for (gameType in parsed.gameTypes) rulesetRepository.insertGameType(gameType)
+            val newModifiers = modifierRepository.getByConfig(configId)
+            val newGameTypes = rulesetRepository.getGameTypes(configId)
+            _state.update { s ->
+                s.copy(
+                    config = parsed.config,
+                    modifiers = newModifiers,
+                    gameTypes = newGameTypes,
+                    yamlError = null,
+                    isSaved = true,
+                )
+            }
+        }
+    }
+
+    fun clearYamlError() {
+        _state.update { s -> s.copy(yamlError = null) }
     }
 
     fun reorderGameType(id: Long, newOrder: Int) {

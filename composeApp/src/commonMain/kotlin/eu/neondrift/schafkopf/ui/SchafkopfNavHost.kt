@@ -11,7 +11,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -21,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import eu.neondrift.schafkopf.data.repository.SettingsRepository
 import eu.neondrift.schafkopf.ui.screens.PlayerDetailScreen
 import eu.neondrift.schafkopf.ui.screens.PlayerListScreen
 import eu.neondrift.schafkopf.ui.screens.RulesetEditorScreen
@@ -29,9 +32,13 @@ import eu.neondrift.schafkopf.ui.screens.SessionDetailScreen
 import eu.neondrift.schafkopf.ui.screens.SessionListScreen
 import eu.neondrift.schafkopf.ui.screens.SettingsScreen
 import eu.neondrift.schafkopf.ui.screens.YamlViewScreen
+import org.koin.compose.koinInject
 
 @Composable
 fun SchafkopfNavHost() {
+    val settingsRepository = koinInject<SettingsRepository>()
+    val displayInCents by settingsRepository.displayInCents.collectAsState()
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -39,6 +46,9 @@ fun SchafkopfNavHost() {
     val topLevelRoutes = listOf("sessions", "players", "settings")
     val showBottomBar = currentDestination?.hierarchy?.any { it.route in topLevelRoutes } == true
 
+    CompositionLocalProvider(
+        LocalDisplayInCents provides displayInCents,
+    ) {
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
@@ -151,5 +161,6 @@ fun SchafkopfNavHost() {
                 )
             }
         }
+    }
     }
 }

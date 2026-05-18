@@ -25,6 +25,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
             sort_order = modifier.sortOrder.toLong(),
             requires_modifier_id = modifier.requiresModifierId,
             icon = modifier.icon,
+            trigger_result = modifier.triggerResult,
         )
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
     }
@@ -39,6 +40,7 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
             sort_order = modifier.sortOrder.toLong(),
             requires_modifier_id = modifier.requiresModifierId,
             icon = modifier.icon,
+            trigger_result = modifier.triggerResult,
             id = modifier.id,
         )
     }
@@ -83,5 +85,6 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
         sortOrder = sort_order.toInt(),
         requiresModifierId = requires_modifier_id,
         icon = icon,
+        triggerResult = trigger_result,
     )
 }

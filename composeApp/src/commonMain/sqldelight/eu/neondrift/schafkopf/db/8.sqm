@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS ramsch_klopfen_player (
+    round_id    INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    PRIMARY KEY (round_id, player_id)
+);

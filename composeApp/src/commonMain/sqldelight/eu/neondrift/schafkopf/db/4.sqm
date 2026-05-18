@@ -1,0 +1,7 @@
+ALTER TABLE game_config ADD COLUMN schneider_icon TEXT NOT NULL DEFAULT '✂️';
+ALTER TABLE game_config ADD COLUMN schwarz_icon TEXT NOT NULL DEFAULT '☠️';
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key     TEXT NOT NULL PRIMARY KEY,
+    value   TEXT NOT NULL
+);

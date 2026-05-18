@@ -56,6 +56,16 @@ class ScoreCalculatorTest {
         effectType = ModifierEffectType.MULTIPLY, effectValue = value,
     )
 
+    private fun addFlatModifier(name: String, value: Int) = AppliedModifier(
+        modifierId = 0L, modifierName = name,
+        effectType = ModifierEffectType.ADD_FLAT, effectValue = value,
+    )
+
+    private fun laufendeModifier(unitPts: Int = 10) = AppliedModifier(
+        modifierId = 0L, modifierName = "Laufende",
+        effectType = ModifierEffectType.ADD_LAUFENDE, effectValue = unitPts,
+    )
+
     @Test
     fun sauspielWin() {
         val input = RoundInput.Normal(
@@ -69,10 +79,10 @@ class ScoreCalculatorTest {
         )
         val calc = ScoreCalculator.calculate(input)
         assertEquals(10, calc.valuePts)
-        assertEquals(+20, calc.payments[1L])
-        assertEquals(-20, calc.payments[2L])
-        assertEquals(+20, calc.payments[3L])
-        assertEquals(-20, calc.payments[4L])
+        assertEquals(+10, calc.payments[1L])
+        assertEquals(-10, calc.payments[2L])
+        assertEquals(+10, calc.payments[3L])
+        assertEquals(-10, calc.payments[4L])
     }
 
     @Test
@@ -87,10 +97,10 @@ class ScoreCalculatorTest {
             laufende = 0,
         )
         val calc = ScoreCalculator.calculate(input)
-        assertEquals(-20, calc.payments[1L])
-        assertEquals(+20, calc.payments[2L])
-        assertEquals(-20, calc.payments[3L])
-        assertEquals(+20, calc.payments[4L])
+        assertEquals(-10, calc.payments[1L])
+        assertEquals(+10, calc.payments[2L])
+        assertEquals(-10, calc.payments[3L])
+        assertEquals(+10, calc.payments[4L])
     }
 
     @Test
@@ -148,14 +158,16 @@ class ScoreCalculatorTest {
 
     @Test
     fun schneiderBonus() {
+        // Schneider bonus is now an ADD_FLAT result-triggered modifier passed via appliedModifiers
         val input = RoundInput.Normal(
             gameType = soloType(baseValuePts = 50),
-            config = config.copy(schneiderBonusPts = 10),
+            config = config,
             declarerId = 1L,
             partnerId = null,
             playerIds = listOf(1L, 2L, 3L, 4L),
             result = RoundResult.WIN_SCHNEIDER,
             laufende = 0,
+            appliedModifiers = listOf(addFlatModifier("Schneider", 10)),
         )
         val calc = ScoreCalculator.calculate(input)
         assertEquals(60, calc.valuePts)
@@ -164,14 +176,16 @@ class ScoreCalculatorTest {
 
     @Test
     fun schwarzBonus() {
+        // Schwarz bonus stacks on Schneider: both ADD_FLAT modifiers are applied
         val input = RoundInput.Normal(
             gameType = soloType(baseValuePts = 50),
-            config = config.copy(schneiderBonusPts = 10, schwarzBonusPts = 10),
+            config = config,
             declarerId = 1L,
             partnerId = null,
             playerIds = listOf(1L, 2L, 3L, 4L),
             result = RoundResult.WIN_SCHWARZ,
             laufende = 0,
+            appliedModifiers = listOf(addFlatModifier("Schneider", 10), addFlatModifier("Schwarz", 10)),
         )
         val calc = ScoreCalculator.calculate(input)
         assertEquals(70, calc.valuePts)
@@ -180,14 +194,16 @@ class ScoreCalculatorTest {
 
     @Test
     fun laufendeBonus() {
+        // Laufende applied via ADD_LAUFENDE modifier — 50 + 10*3 = 80
         val input = RoundInput.Normal(
             gameType = soloType(baseValuePts = 50).copy(minLaufende = 3),
-            config = config.copy(laufendeUnitPts = 10),
+            config = config,
             declarerId = 1L,
             partnerId = null,
             playerIds = listOf(1L, 2L, 3L, 4L),
             result = RoundResult.WIN,
             laufende = 3,
+            appliedModifiers = listOf(laufendeModifier(unitPts = 10)),
         )
         val calc = ScoreCalculator.calculate(input)
         assertEquals(80, calc.valuePts)
@@ -196,18 +212,54 @@ class ScoreCalculatorTest {
 
     @Test
     fun laufendeBelowMin() {
+        // Modifier is not included in appliedModifiers when count is below minimum
         val input = RoundInput.Normal(
             gameType = soloType(baseValuePts = 50).copy(minLaufende = 3),
-            config = config.copy(laufendeUnitPts = 10),
+            config = config,
             declarerId = 1L,
             partnerId = null,
             playerIds = listOf(1L, 2L, 3L, 4L),
             result = RoundResult.WIN,
             laufende = 2,
+            appliedModifiers = emptyList(),
         )
         val calc = ScoreCalculator.calculate(input)
         assertEquals(50, calc.valuePts)
         assertEquals(+150, calc.payments[1L])
+    }
+
+    @Test
+    fun laufendeBeforeMultiply() {
+        // Standard: laufende added before Klopfen — (50 + 10*3) * 2 = 160
+        val input = RoundInput.Normal(
+            gameType = soloType(baseValuePts = 50).copy(minLaufende = 3),
+            config = config,
+            declarerId = 1L,
+            partnerId = null,
+            playerIds = listOf(1L, 2L, 3L, 4L),
+            result = RoundResult.WIN,
+            laufende = 3,
+            appliedModifiers = listOf(laufendeModifier(10), multiplyModifier("Klopfen")),
+        )
+        val calc = ScoreCalculator.calculate(input)
+        assertEquals(160, calc.valuePts)
+    }
+
+    @Test
+    fun laufendeAfterMultiply() {
+        // Custom: laufende added after Klopfen — 50 * 2 + 10*3 = 130
+        val input = RoundInput.Normal(
+            gameType = soloType(baseValuePts = 50).copy(minLaufende = 3),
+            config = config,
+            declarerId = 1L,
+            partnerId = null,
+            playerIds = listOf(1L, 2L, 3L, 4L),
+            result = RoundResult.WIN,
+            laufende = 3,
+            appliedModifiers = listOf(multiplyModifier("Klopfen"), laufendeModifier(10)),
+        )
+        val calc = ScoreCalculator.calculate(input)
+        assertEquals(130, calc.valuePts)
     }
 
     @Test

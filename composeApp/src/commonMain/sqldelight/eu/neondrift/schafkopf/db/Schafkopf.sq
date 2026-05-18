@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS game_config (
     laufende_unit_pts           INTEGER NOT NULL DEFAULT 10,
     schneider_bonus_pts         INTEGER NOT NULL DEFAULT 10,
     schwarz_bonus_pts           INTEGER NOT NULL DEFAULT 10,
+    schneider_icon              TEXT NOT NULL DEFAULT '✂️',
+    schwarz_icon                TEXT NOT NULL DEFAULT '☠️',
     kontra_enabled              INTEGER NOT NULL DEFAULT 1,
     re_enabled                  INTEGER NOT NULL DEFAULT 1,
     ramsch_enabled              INTEGER NOT NULL DEFAULT 1,
@@ -36,7 +38,12 @@ CREATE TABLE IF NOT EXISTS game_type (
     is_tout         INTEGER NOT NULL DEFAULT 0,
     is_sie          INTEGER NOT NULL DEFAULT 0,
     is_enabled      INTEGER NOT NULL DEFAULT 1,
-    sort_order      INTEGER NOT NULL DEFAULT 0
+    sort_order      INTEGER NOT NULL DEFAULT 0,
+    ramsch_contra_type          TEXT NOT NULL DEFAULT 'NONE',
+    ramsch_contra_bonus_pts     INTEGER NOT NULL DEFAULT 0,
+    ramsch_durchmarsch_threshold INTEGER NOT NULL DEFAULT 120,
+    ramsch_jungfrau_enabled     INTEGER NOT NULL DEFAULT 0,
+    ramsch_jungfrau_stacks      INTEGER NOT NULL DEFAULT 0
 );
 
 -- Configurable modifiers per ruleset (Kontra, Re, Klopfen, Tout, custom)
@@ -50,7 +57,8 @@ CREATE TABLE IF NOT EXISTS modifier (
     is_enabled           INTEGER NOT NULL DEFAULT 1,
     sort_order           INTEGER NOT NULL DEFAULT 0,
     requires_modifier_id INTEGER REFERENCES modifier(id),
-    icon                 TEXT NOT NULL DEFAULT ''
+    icon                 TEXT NOT NULL DEFAULT '',
+    trigger_result       TEXT NOT NULL DEFAULT ''
 );
 
 -- Sessions
@@ -133,6 +141,19 @@ CREATE TABLE IF NOT EXISTS ramsch_jungfrau_player (
     PRIMARY KEY (round_id, player_id)
 );
 
+-- Ramsch klopfen players (players who knocked before the game)
+CREATE TABLE IF NOT EXISTS ramsch_klopfen_player (
+    round_id    INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+    player_id   INTEGER NOT NULL REFERENCES player(id),
+    PRIMARY KEY (round_id, player_id)
+);
+
+-- App settings
+CREATE TABLE IF NOT EXISTS app_settings (
+    key     TEXT NOT NULL PRIMARY KEY,
+    value   TEXT NOT NULL
+);
+
 -- =====================
 -- Player queries
 -- =====================
@@ -142,6 +163,9 @@ SELECT * FROM player ORDER BY name;
 
 selectById:
 SELECT * FROM player WHERE id = ?;
+
+selectByName:
+SELECT * FROM player WHERE name = ? COLLATE NOCASE;
 
 insertPlayer:
 INSERT INTO player (name, total_balance_pts, created_at) VALUES (?, 0, ?);
@@ -167,9 +191,10 @@ SELECT * FROM game_config WHERE is_default = 1 LIMIT 1;
 
 insertConfig:
 INSERT INTO game_config (name, is_default, laufende_unit_pts, schneider_bonus_pts, schwarz_bonus_pts,
+    schneider_icon, schwarz_icon,
     ramsch_enabled, ramsch_contra_type, ramsch_contra_bonus_pts,
     ramsch_durchmarsch_threshold, ramsch_jungfrau_enabled, ramsch_jungfrau_stacks)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateConfig:
 UPDATE game_config SET
@@ -178,6 +203,8 @@ UPDATE game_config SET
     laufende_unit_pts = ?,
     schneider_bonus_pts = ?,
     schwarz_bonus_pts = ?,
+    schneider_icon = ?,
+    schwarz_icon = ?,
     ramsch_enabled = ?,
     ramsch_contra_type = ?,
     ramsch_contra_bonus_pts = ?,
@@ -209,8 +236,9 @@ selectEnabledGameTypesByConfig:
 SELECT * FROM game_type WHERE config_id = ? AND is_enabled = 1 ORDER BY sort_order, name;
 
 insertGameType:
-INSERT INTO game_type (config_id, name, category, base_value_pts, min_laufende, is_sie, is_enabled, sort_order)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO game_type (config_id, name, category, base_value_pts, min_laufende, is_sie, is_enabled, sort_order,
+    ramsch_contra_type, ramsch_contra_bonus_pts, ramsch_durchmarsch_threshold, ramsch_jungfrau_enabled, ramsch_jungfrau_stacks)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateGameType:
 UPDATE game_type SET
@@ -220,7 +248,12 @@ UPDATE game_type SET
     min_laufende = ?,
     is_sie = ?,
     is_enabled = ?,
-    sort_order = ?
+    sort_order = ?,
+    ramsch_contra_type = ?,
+    ramsch_contra_bonus_pts = ?,
+    ramsch_durchmarsch_threshold = ?,
+    ramsch_jungfrau_enabled = ?,
+    ramsch_jungfrau_stacks = ?
 WHERE id = ?;
 
 deleteGameType:
@@ -237,8 +270,8 @@ selectModifiersByConfig:
 SELECT * FROM modifier WHERE config_id = ? ORDER BY sort_order;
 
 insertModifier:
-INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, requires_modifier_id, icon)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO modifier (config_id, name, effect_type, effect_value, display_location, is_enabled, sort_order, requires_modifier_id, icon, trigger_result)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateModifier:
 UPDATE modifier SET
@@ -249,7 +282,8 @@ UPDATE modifier SET
     is_enabled = ?,
     sort_order = ?,
     requires_modifier_id = ?,
-    icon = ?
+    icon = ?,
+    trigger_result = ?
 WHERE id = ?;
 
 deleteModifier:
@@ -281,6 +315,9 @@ UPDATE session SET current_dealer_seat = ? WHERE id = ?;
 renameSession:
 UPDATE session SET name = ? WHERE id = ?;
 
+updateSessionPointValue:
+UPDATE session SET point_value_numerator = ?, point_value_denominator = ? WHERE id = ?;
+
 unfinishSession:
 UPDATE session SET status = 'ACTIVE', ended_at = NULL WHERE id = ?;
 
@@ -301,8 +338,14 @@ VALUES (?, ?, ?, ?, ?, 0);
 removePlayerFromSession:
 UPDATE session_player SET left_at = ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
 
+reactivatePlayer:
+UPDATE session_player SET left_at = NULL WHERE session_id = ? AND player_id = ?;
+
 updateSessionPlayerBalance:
 UPDATE session_player SET balance_pts = balance_pts + ? WHERE session_id = ? AND player_id = ? AND left_at IS NULL;
+
+updateSessionPlayerBalanceAny:
+UPDATE session_player SET balance_pts = balance_pts + ? WHERE session_id = ? AND player_id = ?;
 
 -- =====================
 -- Round queries
@@ -379,6 +422,19 @@ deleteRamschJungfrauPlayersByRound:
 DELETE FROM ramsch_jungfrau_player WHERE round_id = ?;
 
 -- =====================
+-- RamschKlopfenPlayer queries
+-- =====================
+
+insertRamschKlopfenPlayer:
+INSERT INTO ramsch_klopfen_player (round_id, player_id) VALUES (?, ?);
+
+selectRamschKlopfenPlayersByRound:
+SELECT * FROM ramsch_klopfen_player WHERE round_id = ?;
+
+deleteRamschKlopfenPlayersByRound:
+DELETE FROM ramsch_klopfen_player WHERE round_id = ?;
+
+-- =====================
 -- Additional queries
 -- =====================
 
@@ -393,3 +449,34 @@ SELECT COUNT(*) FROM round_payment WHERE player_id = ?;
 
 countRoundPaymentsForPlayerInSession:
 SELECT COUNT(*) FROM round_payment rp INNER JOIN round r ON rp.round_id = r.id WHERE r.session_id = ? AND rp.player_id = ?;
+
+selectPlayerPaymentHistory:
+SELECT rp.amount_pts FROM round_payment rp INNER JOIN round r ON rp.round_id = r.id WHERE rp.player_id = ? ORDER BY r.played_at ASC;
+
+selectPlayerWinCount:
+SELECT COUNT(*) FROM round_payment WHERE player_id = ? AND amount_pts > 0;
+
+selectPlayerLossCount:
+SELECT COUNT(*) FROM round_payment WHERE player_id = ? AND amount_pts < 0;
+
+selectPlayerBestGame:
+SELECT MAX(amount_pts) AS value FROM round_payment WHERE player_id = ?;
+
+selectPlayerWorstGame:
+SELECT MIN(amount_pts) AS value FROM round_payment WHERE player_id = ?;
+
+deleteSession:
+DELETE FROM session WHERE id = ?;
+
+-- =====================
+-- App Settings
+-- =====================
+
+getAppSetting:
+SELECT value FROM app_settings WHERE key = ?;
+
+deleteAppSetting:
+DELETE FROM app_settings WHERE key = ?;
+
+insertAppSetting:
+INSERT INTO app_settings (key, value) VALUES (?, ?);

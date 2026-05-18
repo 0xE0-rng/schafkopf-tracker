@@ -48,15 +48,11 @@ class SessionListViewModel(
         gameConfigId: Long,
         playerIds: List<Long>,
         playerNames: List<String>,
-        pointValueNumerator: Int = 1,
-        pointValueDenominator: Int = 1,
     ) {
         viewModelScope.launch {
             val sessionId = sessionRepository.create(
                 name = name,
                 gameConfigId = gameConfigId,
-                pointValueNumerator = pointValueNumerator,
-                pointValueDenominator = pointValueDenominator,
             )
             playerIds.forEachIndexed { index, playerId ->
                 sessionRepository.addPlayer(

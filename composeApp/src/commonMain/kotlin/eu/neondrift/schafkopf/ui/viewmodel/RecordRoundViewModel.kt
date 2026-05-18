@@ -14,6 +14,7 @@ import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import eu.neondrift.schafkopf.domain.model.GameType
 import eu.neondrift.schafkopf.domain.model.Modifier
+import eu.neondrift.schafkopf.domain.model.ModifierEffectType
 import eu.neondrift.schafkopf.domain.model.Round
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.Session
@@ -39,6 +40,8 @@ data class RecordRoundState(
     val config: GameConfig? = null,
     val session: Session? = null,
     val modifiers: List<Modifier> = emptyList(),
+    val resultModifiers: List<Modifier> = emptyList(),
+    val laufendeModifiers: List<Modifier> = emptyList(),
     val appliedModifierIds: Set<Long> = emptySet(),
     val selectedGameType: GameType? = null,
     val sittingOutPlayerId: Long? = null,
@@ -50,14 +53,30 @@ data class RecordRoundState(
     val isDurchmarsch: Boolean = false,
     val ramschContraPlayerIds: Set<Long> = emptySet(),
     val ramschJungfrauPlayerIds: Set<Long> = emptySet(),
+    val ramschKlopfenPlayerIds: Set<Long> = emptySet(),
     val previewValuePts: Int = 0,
     val isSaved: Boolean = false,
 ) {
-    fun getAppliedModifiers(): List<AppliedModifier> =
-        modifiers
+    fun getAppliedModifiers(): List<AppliedModifier> {
+        val allDefs = modifiers + resultModifiers + laufendeModifiers
+
+        val playerApplied = modifiers
             .filter { it.id in appliedModifierIds }
-            .sortedBy { it.sortOrder }
             .map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue, it.icon) }
+
+        val triggered = result?.let { res ->
+            resultModifiers
+                .filter { res in it.triggeredByResults() }
+                .map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue, it.icon) }
+        } ?: emptyList()
+
+        val laufendeApplied = if (laufende > 0 && laufende >= (selectedGameType?.minLaufende ?: Int.MAX_VALUE)) {
+            laufendeModifiers.map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue, it.icon) }
+        } else emptyList()
+
+        return (playerApplied + triggered + laufendeApplied)
+            .sortedBy { am -> allDefs.find { it.id == am.modifierId }?.sortOrder ?: Int.MAX_VALUE }
+    }
 }
 
 class RecordRoundViewModel(
@@ -78,9 +97,14 @@ class RecordRoundViewModel(
             val activePlayers = sessionRepository.getActivePlayers(sessionId)
             val config = session?.let { rulesetRepository.getById(it.gameConfigId) }
             val gameTypes = config?.let { rulesetRepository.getEnabledGameTypes(it.id) } ?: emptyList()
-            val modifiers = config?.let {
+            val allModifiers = config?.let {
                 modifierRepository.getByConfig(it.id).filter { m -> m.isEnabled }
             } ?: emptyList()
+            val laufendeModifiers = allModifiers.filter { it.effectType == ModifierEffectType.ADD_LAUFENDE }
+            val resultModifiers = allModifiers.filter { it.triggerResult.isNotEmpty() }
+            val playerModifiers = allModifiers.filter {
+                it.triggerResult.isEmpty() && it.effectType != ModifierEffectType.ADD_LAUFENDE
+            }
 
             _state.update { s ->
                 s.copy(
@@ -89,7 +113,9 @@ class RecordRoundViewModel(
                     playingPlayers = activePlayers,
                     config = config,
                     gameTypes = gameTypes,
-                    modifiers = modifiers,
+                    modifiers = playerModifiers,
+                    resultModifiers = resultModifiers,
+                    laufendeModifiers = laufendeModifiers,
                 )
             }
         }
@@ -185,11 +211,14 @@ class RecordRoundViewModel(
             val modifier = s.modifiers.find { it.id == modifierId } ?: return@update s
             val isCurrentlyApplied = modifierId in s.appliedModifierIds
             val newIds = if (isCurrentlyApplied) {
-                // Remove this modifier and any that depend on it
                 val dependents = s.modifiers.filter { it.requiresModifierId == modifierId }.map { it.id }.toSet()
                 s.appliedModifierIds - modifierId - dependents
             } else {
-                s.appliedModifierIds + modifierId
+                val requiredId = modifier.requiresModifierId
+                val withRequired = if (requiredId != null && requiredId !in s.appliedModifierIds) {
+                    s.appliedModifierIds + requiredId
+                } else s.appliedModifierIds
+                withRequired + modifierId
             }
             s.copy(appliedModifierIds = newIds)
         }
@@ -214,6 +243,15 @@ class RecordRoundViewModel(
         recalculatePreview()
     }
 
+    fun toggleRamschKlopfen(playerId: Long) {
+        _state.update { s ->
+            val set = s.ramschKlopfenPlayerIds.toMutableSet()
+            if (playerId in set) set.remove(playerId) else set.add(playerId)
+            s.copy(ramschKlopfenPlayerIds = set)
+        }
+        recalculatePreview()
+    }
+
     fun setRamschLoser(playerId: Long) {
         _state.update { s -> s.copy(ramschLoserId = playerId, isDurchmarsch = false) }
         recalculatePreview()
@@ -233,6 +271,7 @@ class RecordRoundViewModel(
                 config = s.config,
                 gameTypes = s.gameTypes,
                 modifiers = s.modifiers,
+                resultModifiers = s.resultModifiers,
             )
         }
     }
@@ -294,6 +333,7 @@ class RecordRoundViewModel(
                             isDurchmarsch = s.isDurchmarsch,
                             contraPlayerIds = s.ramschContraPlayerIds,
                             jungfrauPlayerIds = s.ramschJungfrauPlayerIds,
+                            klopfenPlayerIds = s.ramschKlopfenPlayerIds,
                         )
                     )
                 }
@@ -340,6 +380,7 @@ class RecordRoundViewModel(
                 appliedModifiers = appliedModifiers,
                 ramschContraPlayerIds = s.ramschContraPlayerIds,
                 ramschJungfrauPlayerIds = s.ramschJungfrauPlayerIds,
+                ramschKlopfenPlayerIds = s.ramschKlopfenPlayerIds,
             )
 
             for ((playerId, amount) in calculation.payments) {
@@ -388,6 +429,7 @@ class RecordRoundViewModel(
                             isDurchmarsch = s.isDurchmarsch,
                             contraPlayerIds = s.ramschContraPlayerIds,
                             jungfrauPlayerIds = s.ramschJungfrauPlayerIds,
+                            klopfenPlayerIds = s.ramschKlopfenPlayerIds,
                         )
                     )
                 }
