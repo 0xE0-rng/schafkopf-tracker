@@ -5,25 +5,39 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Playing card -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,16 L74,16 Q82,16 82,24 L82,84 Q82,92 74,92 L34,92 Q26,92 26,84 L26,24 Q26,16 34,16 Z"/>
+    <!-- Score card, tilted slightly left -->
+    <group
+        android:pivotX="40"
+        android:pivotY="51"
+        android:rotation="-9">
+        <!-- Card body -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M24,16 L56,16 Q64,16 64,24 L64,78 Q64,86 56,86 L24,86 Q16,86 16,78 L16,24 Q16,16 24,16 Z"/>
+        <!-- Ruled score lines — subtle, like paper -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#8BA898"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:pathData="M20,36 L60,36 M20,48 L60,48 M20,60 L60,60 M20,72 L60,72"/>
+    </group>
 
-    <!-- Tally marks: 4 vertical lines -->
+    <!-- Three stacked gold coins, bottom-right -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#155724"
-        android:strokeWidth="5.5"
-        android:strokeLineCap="round"
-        android:pathData="M40,38 L40,70 M50,38 L50,70 M60,38 L60,70 M70,38 L70,70"/>
-
-    <!-- Tally mark: diagonal crossing all 4 verticals -->
+        android:fillColor="#BF9000"
+        android:strokeColor="#9C7400"
+        android:strokeWidth="1.5"
+        android:pathData="M67,63 A8,8,0,1,0,83,63 A8,8,0,1,0,67,63 Z"/>
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#155724"
-        android:strokeWidth="5.5"
-        android:strokeLineCap="round"
-        android:pathData="M33,74 L77,34"/>
+        android:fillColor="#BF9000"
+        android:strokeColor="#9C7400"
+        android:strokeWidth="1.5"
+        android:pathData="M74,71 A8,8,0,1,0,90,71 A8,8,0,1,0,74,71 Z"/>
+    <path
+        android:fillColor="#BF9000"
+        android:strokeColor="#9C7400"
+        android:strokeWidth="1.5"
+        android:pathData="M66,79 A8,8,0,1,0,82,79 A8,8,0,1,0,66,79 Z"/>
 
 </vector>

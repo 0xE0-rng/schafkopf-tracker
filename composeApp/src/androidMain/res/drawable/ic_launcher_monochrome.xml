@@ -1,25 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Monochromatic icon for Android 13+ dynamic color.
-  Uses evenOdd fill so tally marks appear as transparent cutouts
-  through the solid card silhouette.
--->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Card body with tally-mark holes cut via evenOdd fill rule -->
-    <path
-        android:fillColor="#000000"
-        android:fillType="evenOdd"
-        android:pathData="
-            M34,16 L74,16 Q82,16 82,24 L82,84 Q82,92 74,92 L34,92 Q26,92 26,84 L26,24 Q26,16 34,16 Z
-            M37.5,38 L42.5,38 L42.5,70 L37.5,70 Z
-            M47.5,38 L52.5,38 L52.5,70 L47.5,70 Z
-            M57.5,38 L62.5,38 L62.5,70 L57.5,70 Z
-            M67.5,38 L72.5,38 L72.5,70 L67.5,70 Z
-            M31,71 L35,77 L79,37 L75,31 Z"/>
+    <!-- Card silhouette (angled) -->
+    <group
+        android:pivotX="40"
+        android:pivotY="51"
+        android:rotation="-9">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M24,16 L56,16 Q64,16 64,24 L64,78 Q64,86 56,86 L24,86 Q16,86 16,78 L16,24 Q16,16 24,16 Z"/>
+    </group>
+
+    <!-- Three coin circles -->
+    <path android:fillColor="#000000"
+          android:pathData="M67,63 A8,8,0,1,0,83,63 A8,8,0,1,0,67,63 Z"/>
+    <path android:fillColor="#000000"
+          android:pathData="M74,71 A8,8,0,1,0,90,71 A8,8,0,1,0,74,71 Z"/>
+    <path android:fillColor="#000000"
+          android:pathData="M66,79 A8,8,0,1,0,82,79 A8,8,0,1,0,66,79 Z"/>
 
 </vector>

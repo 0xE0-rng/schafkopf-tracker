@@ -7,60 +7,59 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Primary: deep forest green (card table felt)
-private val Green900 = Color(0xFF155724)
-private val Green700 = Color(0xFF2E7D32)
-private val Green400 = Color(0xFF66BB6A)
-private val Green200 = Color(0xFFA5D6A7)
-private val Green50  = Color(0xFFF2F7EE)
+// Muted sage-green palette — earthy, modern, low saturation
+private val SageDeep   = Color(0xFF2D4438) // icon bg, dark anchors
+private val SageDark   = Color(0xFF3B6350) // primary light
+private val SageMid    = Color(0xFF8BB5A2) // primary dark
+private val SageLight  = Color(0xFFBDD8CD) // primary container light
+private val SageWash   = Color(0xFFF1F4F1) // background / surface light
 
-// Secondary: warm gold (Bavarian card suits)
-private val Gold700 = Color(0xFFC09000)
-private val Gold400 = Color(0xFFFFCA28)
-private val Gold100 = Color(0xFFFFF8E1)
+// Warm amber — muted, not gold-yellow
+private val AmberDeep  = Color(0xFF7A5C00)
+private val AmberMid   = Color(0xFFBF9000)
+private val AmberLight = Color(0xFFFFF0C8)
 
 // Error
-private val Red900 = Color(0xFFB71C1C)
-private val Red200 = Color(0xFFEF9A9A)
+private val ErrorLight = Color(0xFFBA1A1A)
+private val ErrorDark  = Color(0xFFFFB4AB)
 
 private val LightColorScheme = lightColorScheme(
-    primary = Green700,
+    primary = SageDark,
     onPrimary = Color.White,
-    primaryContainer = Green200,
-    onPrimaryContainer = Green900,
-    secondary = Gold700,
+    primaryContainer = SageLight,
+    onPrimaryContainer = SageDeep,
+    secondary = AmberMid,
     onSecondary = Color.White,
-    secondaryContainer = Gold100,
-    onSecondaryContainer = Color(0xFF3E2723),
-    error = Red900,
+    secondaryContainer = AmberLight,
+    onSecondaryContainer = AmberDeep,
+    error = ErrorLight,
     onError = Color.White,
-    // surface == background so TopAppBar/sheets blend with the page
-    background = Green50,
-    onBackground = Color(0xFF1C1B1F),
-    surface = Green50,
-    onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFE2EFE0),
-    onSurfaceVariant = Color(0xFF404943),
+    // surface == background → TopAppBar/sheets blend with the page
+    background = SageWash,
+    onBackground = Color(0xFF191C1A),
+    surface = SageWash,
+    onSurface = Color(0xFF191C1A),
+    surfaceVariant = Color(0xFFDBE5DF),
+    onSurfaceVariant = Color(0xFF3F4944),
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Green400,
-    onPrimary = Green900,
-    primaryContainer = Green700,
-    onPrimaryContainer = Green200,
-    secondary = Gold400,
-    onSecondary = Color(0xFF3E2000),
-    secondaryContainer = Color(0xFF5D4200),
-    onSecondaryContainer = Gold100,
-    error = Red200,
-    onError = Color(0xFF7F0000),
-    // surface == background so TopAppBar/sheets blend with the page
-    background = Color(0xFF101F12),
-    onBackground = Color(0xFFE2E8E0),
-    surface = Color(0xFF101F12),
-    onSurface = Color(0xFFE2E8E0),
-    surfaceVariant = Color(0xFF253D27),
-    onSurfaceVariant = Color(0xFFBDCBBB),
+    primary = SageMid,
+    onPrimary = Color(0xFF1A3829),
+    primaryContainer = Color(0xFF274D3B),
+    onPrimaryContainer = SageLight,
+    secondary = Color(0xFFDDB84A),
+    onSecondary = Color(0xFF3E2E00),
+    secondaryContainer = Color(0xFF594500),
+    onSecondaryContainer = AmberLight,
+    error = ErrorDark,
+    onError = Color(0xFF690005),
+    background = Color(0xFF161D19),
+    onBackground = Color(0xFFDDE5DF),
+    surface = Color(0xFF161D19),
+    onSurface = Color(0xFFDDE5DF),
+    surfaceVariant = Color(0xFF1E2E28),
+    onSurfaceVariant = Color(0xFFBBC9C2),
 )
 
 @Composable
