@@ -5,27 +5,25 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Playing card (white) -->
+    <!-- Playing card -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M34,16 L74,16 Q82,16 82,24 L82,84 Q82,92 74,92 L34,92 Q26,92 26,84 L26,24 Q26,16 34,16 Z"/>
 
-    <!-- Acorn stem -->
+    <!-- Tally marks: 4 vertical lines -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#155724"
-        android:strokeWidth="4"
+        android:strokeWidth="5.5"
         android:strokeLineCap="round"
-        android:pathData="M54,36 L54,30"/>
+        android:pathData="M40,38 L40,70 M50,38 L50,70 M60,38 L60,70 M70,38 L70,70"/>
 
-    <!-- Acorn cap (dome — cubic-bezier ellipse approximation) -->
+    <!-- Tally mark: diagonal crossing all 4 verticals -->
     <path
-        android:fillColor="#155724"
-        android:pathData="M42,43 C42,37 47,36 54,36 C61,36 66,37 66,43 C66,49 61,50 54,50 C47,50 42,49 42,43 Z"/>
-
-    <!-- Acorn body (nut) -->
-    <path
-        android:fillColor="#155724"
-        android:pathData="M43,49 C40,53 40,64 43,69 C46,74 50,75 54,75 C58,75 62,74 65,69 C68,64 68,53 65,49 Z"/>
+        android:fillColor="#00000000"
+        android:strokeColor="#155724"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M33,74 L77,34"/>
 
 </vector>

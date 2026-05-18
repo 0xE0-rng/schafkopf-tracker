@@ -34,9 +34,10 @@ private val LightColorScheme = lightColorScheme(
     onSecondaryContainer = Color(0xFF3E2723),
     error = Red900,
     onError = Color.White,
+    // surface == background so TopAppBar/sheets blend with the page
     background = Green50,
     onBackground = Color(0xFF1C1B1F),
-    surface = Color.White,
+    surface = Green50,
     onSurface = Color(0xFF1C1B1F),
     surfaceVariant = Color(0xFFE2EFE0),
     onSurfaceVariant = Color(0xFF404943),
@@ -53,9 +54,10 @@ private val DarkColorScheme = darkColorScheme(
     onSecondaryContainer = Gold100,
     error = Red200,
     onError = Color(0xFF7F0000),
+    // surface == background so TopAppBar/sheets blend with the page
     background = Color(0xFF101F12),
     onBackground = Color(0xFFE2E8E0),
-    surface = Color(0xFF1A2E1C),
+    surface = Color(0xFF101F12),
     onSurface = Color(0xFFE2E8E0),
     surfaceVariant = Color(0xFF253D27),
     onSurfaceVariant = Color(0xFFBDCBBB),
