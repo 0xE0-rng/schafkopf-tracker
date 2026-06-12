@@ -40,6 +40,17 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
         db.schafkopfQueries.updatePlayerName(name, playerId)
     }
 
+    suspend fun hasGames(id: Long): Boolean = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.countPlayerRoundReferences(id).executeAsOne() > 0L
+    }
+
+    suspend fun deletePlayer(id: Long) = withContext(Dispatchers.IO) {
+        db.transaction {
+            db.schafkopfQueries.deleteSessionPlayersByPlayer(id)
+            db.schafkopfQueries.deletePlayer(id)
+        }
+    }
+
     suspend fun getSessionCount(playerId: Long): Long = withContext(Dispatchers.IO) {
         db.schafkopfQueries.selectSessionCountByPlayer(playerId).executeAsOne()
     }

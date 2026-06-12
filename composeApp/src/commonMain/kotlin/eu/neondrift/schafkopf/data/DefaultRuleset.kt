@@ -88,11 +88,13 @@ object DefaultRuleset {
     )
 
     // Returns modifiers without requiresModifierId set — caller must link Re→Kontra after inserting.
+    // The scoring values live on the modifiers; the config's laufendeUnitPts /
+    // schneiderBonusPts / schwarzBonusPts fields are only seeds used here.
     fun modifiers(configId: Long): List<Modifier> = listOf(
         // sortOrder 0: Laufende is applied first (before multipliers) in standard rules
-        Modifier(configId = configId, name = "Laufende", effectType = ModifierEffectType.ADD_LAUFENDE, effectValue = 10, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 0, icon = "🏃"),
-        Modifier(configId = configId, name = "Schneider", effectType = ModifierEffectType.ADD_FLAT, effectValue = 10, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 1, icon = "✂️", triggerResult = "WIN_SCHNEIDER,LOSS_SCHNEIDER,WIN_SCHWARZ,LOSS_SCHWARZ"),
-        Modifier(configId = configId, name = "Schwarz", effectType = ModifierEffectType.ADD_FLAT, effectValue = 10, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 2, icon = "☠️", triggerResult = "WIN_SCHWARZ,LOSS_SCHWARZ"),
+        Modifier(configId = configId, name = "Laufende", effectType = ModifierEffectType.ADD_LAUFENDE, effectValue = config.laufendeUnitPts, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 0, icon = "🏃"),
+        Modifier(configId = configId, name = "Schneider", effectType = ModifierEffectType.ADD_FLAT, effectValue = config.schneiderBonusPts, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 1, icon = config.schneiderIcon, triggerResult = "WIN_SCHNEIDER,LOSS_SCHNEIDER,WIN_SCHWARZ,LOSS_SCHWARZ"),
+        Modifier(configId = configId, name = "Schwarz", effectType = ModifierEffectType.ADD_FLAT, effectValue = config.schwarzBonusPts, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 2, icon = config.schwarzIcon, triggerResult = "WIN_SCHWARZ,LOSS_SCHWARZ"),
         Modifier(configId = configId, name = "Klopfen", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 5, icon = "🤜"),
         Modifier(configId = configId, name = "Kontra", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 10, icon = "⚔️"),
         Modifier(configId = configId, name = "Re", effectType = ModifierEffectType.MULTIPLY, effectValue = 2, displayLocation = ModifierDisplayLocation.ALWAYS, isEnabled = true, sortOrder = 20, icon = "🔄"),

@@ -27,10 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import eu.neondrift.schafkopf.data.repository.PlayerRepository
 import eu.neondrift.schafkopf.data.repository.RoundRepository
-import eu.neondrift.schafkopf.data.repository.SessionRepository
-import eu.neondrift.schafkopf.domain.model.RoundPayment
+import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
 import eu.neondrift.schafkopf.ui.LocalDisplayInCents
@@ -50,8 +48,6 @@ fun RoundDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val roundRepository = koinInject<RoundRepository>()
-    val sessionRepository = koinInject<SessionRepository>()
-    val playerRepository = koinInject<PlayerRepository>()
     var showDeleteDialog by remember { mutableStateOf(false) }
     val displayInCents = LocalDisplayInCents.current
 
@@ -79,13 +75,21 @@ fun RoundDetailSheet(
                 Text(round.gameTypeName, fontWeight = FontWeight.Bold)
             }
 
+            val isRamsch = round.gameCategory == GameCategory.RAMSCH
             val declarer = players.find { it.playerId == round.declarerId }
             if (declarer != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Ansager")
+                    // For Ramsch rounds declarerId holds the loser (or Durchmarsch winner)
+                    Text(
+                        when {
+                            isRamsch && round.isDurchmarsch -> "Gewinner"
+                            isRamsch -> "Verlierer"
+                            else -> "Ansager"
+                        }
+                    )
                     Text(declarer.playerName, fontWeight = FontWeight.Bold)
                 }
             }
@@ -106,9 +110,13 @@ fun RoundDetailSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Ergebnis")
-                val resultText = when (round.result) {
-                    RoundResult.WIN, RoundResult.WIN_SCHNEIDER, RoundResult.WIN_SCHWARZ -> "Gewonnen"
-                    RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER, RoundResult.LOSS_SCHWARZ -> "Verloren"
+                val resultText = when {
+                    isRamsch && round.isDurchmarsch -> "Durchmarsch"
+                    isRamsch -> "Ramsch"
+                    else -> when (round.result) {
+                        RoundResult.WIN, RoundResult.WIN_SCHNEIDER, RoundResult.WIN_SCHWARZ -> "Gewonnen"
+                        RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER, RoundResult.LOSS_SCHWARZ -> "Verloren"
+                    }
                 }
                 Text(resultText, fontWeight = FontWeight.Bold)
             }
@@ -197,15 +205,7 @@ fun RoundDetailSheet(
                 Button(
                     onClick = {
                         scope.launch {
-                            val paysToReverse = roundSummary.payments
-                            for (payment in paysToReverse) {
-                                sessionRepository.reversePlayerBalance(
-                                    sessionId = round.sessionId,
-                                    playerId = payment.playerId,
-                                    deltaPts = -payment.amountPts,
-                                )
-                                playerRepository.updateBalance(payment.playerId, -payment.amountPts)
-                            }
+                            // Reverses balances and rolls back the dealer seat atomically
                             roundRepository.delete(round.id)
                             showDeleteDialog = false
                             onDelete()

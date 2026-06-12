@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
 import eu.neondrift.schafkopf.domain.model.SessionStatus
@@ -72,6 +73,7 @@ fun SessionDetailScreen(
     LaunchedEffect(isDeleted) { if (isDeleted) onBack() }
 
     var showRecordRound by remember { mutableStateOf(false) }
+    var showEditSheet by remember { mutableStateOf(false) }
     var showEndDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var selectedRound by remember { mutableStateOf<RoundSummary?>(null) }
@@ -97,6 +99,13 @@ fun SessionDetailScreen(
                             Icon(Icons.Default.MoreVert, contentDescription = "Menü")
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Bearbeiten") },
+                                onClick = {
+                                    menuExpanded = false
+                                    showEditSheet = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Session beenden") },
                                 onClick = {
@@ -267,7 +276,7 @@ fun SessionDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = {},
+                                onClick = { selectedRound = roundSummary },
                                 onLongClick = { selectedRound = roundSummary },
                             ),
                     ) {
@@ -310,16 +319,26 @@ fun SessionDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                // Ramsch rounds are stored with result=WIN and declarerId=loser,
+                                // so the generic win/loss chip would mislabel them.
+                                val isRamsch = round.gameCategory == GameCategory.RAMSCH
                                 val isWin = round.result == RoundResult.WIN ||
                                     round.result == RoundResult.WIN_SCHNEIDER ||
                                     round.result == RoundResult.WIN_SCHWARZ
-                                val resultColor = if (isWin)
-                                    MaterialTheme.colorScheme.primary
-                                else
-                                    MaterialTheme.colorScheme.error
+                                val chipLabel = when {
+                                    isRamsch && round.isDurchmarsch -> "Durchmarsch"
+                                    isRamsch -> "Ramsch"
+                                    else -> round.result.displayName()
+                                }
+                                val resultColor = when {
+                                    isRamsch && !round.isDurchmarsch -> MaterialTheme.colorScheme.error
+                                    isRamsch -> MaterialTheme.colorScheme.primary
+                                    isWin -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.error
+                                }
                                 SuggestionChip(
                                     onClick = {},
-                                    label = { Text(round.result.displayName()) },
+                                    label = { Text(chipLabel) },
                                     colors = SuggestionChipDefaults.suggestionChipColors(
                                         containerColor = resultColor.copy(alpha = 0.12f),
                                         labelColor = resultColor,
@@ -368,6 +387,13 @@ fun SessionDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Abbrechen") }
             },
+        )
+    }
+
+    if (showEditSheet) {
+        SessionEditSheet(
+            sessionId = sessionId,
+            onDismiss = { showEditSheet = false },
         )
     }
 
@@ -426,6 +452,10 @@ fun SessionDetailScreen(
 }
 
 private fun RoundResult.displayName(): String = when (this) {
-    RoundResult.WIN, RoundResult.WIN_SCHNEIDER, RoundResult.WIN_SCHWARZ -> "Gewonnen"
-    RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER, RoundResult.LOSS_SCHWARZ -> "Verloren"
+    RoundResult.WIN -> "Gewonnen"
+    RoundResult.WIN_SCHNEIDER -> "Schneider"
+    RoundResult.WIN_SCHWARZ -> "Schwarz"
+    RoundResult.LOSS -> "Verloren"
+    RoundResult.LOSS_SCHNEIDER -> "Schneider verloren"
+    RoundResult.LOSS_SCHWARZ -> "Schwarz verloren"
 }

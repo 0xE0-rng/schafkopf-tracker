@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 
 class RoundRepository(private val db: SchafkopfDatabase) {
@@ -51,6 +50,11 @@ class RoundRepository(private val db: SchafkopfDatabase) {
         }
     }
 
+    /**
+     * Inserts the round, its payments/modifiers, and applies the payment deltas to the
+     * session and global player balances — atomically, so a crash can never leave
+     * balances out of sync with the recorded rounds.
+     */
     suspend fun insert(
         round: Round,
         payments: Map<Long, Int>,
@@ -59,61 +63,87 @@ class RoundRepository(private val db: SchafkopfDatabase) {
         ramschJungfrauPlayerIds: Set<Long> = emptySet(),
         ramschKlopfenPlayerIds: Set<Long> = emptySet(),
     ): Long = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.insertRound(
-            session_id = round.sessionId,
-            game_type_id = round.gameTypeId,
-            game_type_name = round.gameTypeName,
-            game_category = round.gameCategory.name,
-            declarer_id = round.declarerId,
-            partner_id = round.partnerId,
-            sitting_out_player_id = round.sittingOutPlayerId,
-            result = round.result.name,
-            is_durchmarsch = if (round.isDurchmarsch) 1L else 0L,
-            laufende = round.laufende.toLong(),
-            value_pts = round.valuePts.toLong(),
-            note = round.note,
-            played_at = Clock.System.now().toEpochMilliseconds(),
-            dealer_seat = round.dealerSeat.toLong(),
-        )
-        val roundId = db.schafkopfQueries.lastInsertRowId().executeAsOne()
-
-        for (m in appliedModifiers) {
-            db.schafkopfQueries.insertRoundModifier(
-                round_id = roundId,
-                modifier_id = m.modifierId,
-                modifier_name = m.modifierName,
-                effect_type = m.effectType.name,
-                effect_value = m.effectValue.toLong(),
-                icon = m.modifierIcon,
+        db.transactionWithResult {
+            db.schafkopfQueries.insertRound(
+                session_id = round.sessionId,
+                game_type_id = round.gameTypeId,
+                game_type_name = round.gameTypeName,
+                game_category = round.gameCategory.name,
+                declarer_id = round.declarerId,
+                partner_id = round.partnerId,
+                sitting_out_player_id = round.sittingOutPlayerId,
+                result = round.result.name,
+                is_durchmarsch = if (round.isDurchmarsch) 1L else 0L,
+                laufende = round.laufende.toLong(),
+                value_pts = round.valuePts.toLong(),
+                note = round.note,
+                played_at = round.playedAt.toEpochMilliseconds(),
+                dealer_seat = round.dealerSeat.toLong(),
             )
-        }
+            val roundId = db.schafkopfQueries.lastInsertRowId().executeAsOne()
 
-        for ((playerId, amount) in payments) {
-            db.schafkopfQueries.insertPayment(roundId, playerId, amount.toLong())
-        }
+            for (m in appliedModifiers) {
+                db.schafkopfQueries.insertRoundModifier(
+                    round_id = roundId,
+                    modifier_id = m.modifierId,
+                    modifier_name = m.modifierName,
+                    effect_type = m.effectType.name,
+                    effect_value = m.effectValue.toLong(),
+                    icon = m.modifierIcon,
+                )
+            }
 
-        for (playerId in ramschContraPlayerIds) {
-            db.schafkopfQueries.insertRamschContraPlayer(roundId, playerId)
-        }
+            for ((playerId, amount) in payments) {
+                db.schafkopfQueries.insertPayment(roundId, playerId, amount.toLong())
+                db.schafkopfQueries.updateSessionPlayerBalance(amount.toLong(), round.sessionId, playerId)
+                db.schafkopfQueries.updatePlayerBalance(amount.toLong(), playerId)
+            }
 
-        for (playerId in ramschJungfrauPlayerIds) {
-            db.schafkopfQueries.insertRamschJungfrauPlayer(roundId, playerId)
-        }
+            for (playerId in ramschContraPlayerIds) {
+                db.schafkopfQueries.insertRamschContraPlayer(roundId, playerId)
+            }
 
-        for (playerId in ramschKlopfenPlayerIds) {
-            db.schafkopfQueries.insertRamschKlopfenPlayer(roundId, playerId)
-        }
+            for (playerId in ramschJungfrauPlayerIds) {
+                db.schafkopfQueries.insertRamschJungfrauPlayer(roundId, playerId)
+            }
 
-        roundId
+            for (playerId in ramschKlopfenPlayerIds) {
+                db.schafkopfQueries.insertRamschKlopfenPlayer(roundId, playerId)
+            }
+
+            roundId
+        }
     }
 
+    /**
+     * Deletes the round and atomically reverses its payments on session and global
+     * balances (via updateSessionPlayerBalanceAny, so it also works for players who
+     * left the session). If the round is the newest of its session, the dealer seat
+     * is rolled back to the seat stored on the round.
+     */
     suspend fun delete(roundId: Long) = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.deletePaymentsByRound(roundId)
-        db.schafkopfQueries.deleteRoundModifiersByRound(roundId)
-        db.schafkopfQueries.deleteRamschContraPlayersByRound(roundId)
-        db.schafkopfQueries.deleteRamschJungfrauPlayersByRound(roundId)
-        db.schafkopfQueries.deleteRamschKlopfenPlayersByRound(roundId)
-        db.schafkopfQueries.deleteRound(roundId)
+        db.transaction {
+            val round = db.schafkopfQueries.selectRoundById(roundId).executeAsOneOrNull()
+                ?: return@transaction
+            val payments = db.schafkopfQueries.selectPaymentsByRound(roundId).executeAsList()
+            for (p in payments) {
+                db.schafkopfQueries.updateSessionPlayerBalanceAny(-p.amount_pts, round.session_id, p.player_id)
+                db.schafkopfQueries.updatePlayerBalance(-p.amount_pts, p.player_id)
+            }
+
+            val newestId = db.schafkopfQueries.selectRoundsBySession(round.session_id)
+                .executeAsList().firstOrNull()?.id
+            if (newestId == roundId) {
+                db.schafkopfQueries.updateDealerSeat(round.dealer_seat, round.session_id)
+            }
+
+            db.schafkopfQueries.deletePaymentsByRound(roundId)
+            db.schafkopfQueries.deleteRoundModifiersByRound(roundId)
+            db.schafkopfQueries.deleteRamschContraPlayersByRound(roundId)
+            db.schafkopfQueries.deleteRamschJungfrauPlayersByRound(roundId)
+            db.schafkopfQueries.deleteRamschKlopfenPlayersByRound(roundId)
+            db.schafkopfQueries.deleteRound(roundId)
+        }
     }
 
     suspend fun getByPlayer(playerId: Long): List<Round> = withContext(Dispatchers.IO) {

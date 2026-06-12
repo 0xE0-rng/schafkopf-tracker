@@ -13,19 +13,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,15 +55,27 @@ fun PlayerListScreen(
     val viewModel = koinViewModel<PlayerListViewModel>()
     val players by viewModel.players.collectAsState()
     val duplicateNameError by viewModel.duplicateNameError.collectAsState()
+
+    var query by remember { mutableStateOf("") }
+    val filteredPlayers = remember(players, query) {
+        if (query.isBlank()) players
+        else players.filter { it.name.contains(query, ignoreCase = true) }
+    }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Player?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    var canDeleteTarget by remember { mutableStateOf(false) }
+    var confirmDeleteTarget by remember { mutableStateOf<Player?>(null) }
+
+    LaunchedEffect(renameTarget) {
+        val p = renameTarget ?: return@LaunchedEffect
+        canDeleteTarget = !viewModel.hasGames(p.id)
+    }
 
     Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Spieler") })
-        },
+        topBar = { TopAppBar(title = { Text("Spieler") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = { showAddDialog = true }) {
                 Icon(Icons.Default.Add, contentDescription = "Spieler hinzufügen")
@@ -70,7 +88,29 @@ fun PlayerListScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp),
         ) {
-            items(players) { player ->
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                    placeholder = { Text("Suchen…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Löschen")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                    ),
+                )
+            }
+            items(filteredPlayers) { player ->
                 PlayerRow(
                     player = player,
                     onClick = { onPlayerClick(player.id) },
@@ -87,10 +127,7 @@ fun PlayerListScreen(
 
     if (showAddDialog) {
         AlertDialog(
-            onDismissRequest = {
-                showAddDialog = false
-                newName = ""
-            },
+            onDismissRequest = { showAddDialog = false; newName = "" },
             title = { Text("Neuer Spieler") },
             text = {
                 OutlinedTextField(
@@ -113,10 +150,7 @@ fun PlayerListScreen(
                 ) { Text("Hinzufügen") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showAddDialog = false
-                    newName = ""
-                }) { Text("Abbrechen") }
+                TextButton(onClick = { showAddDialog = false; newName = "" }) { Text("Abbrechen") }
             },
         )
     }
@@ -124,7 +158,7 @@ fun PlayerListScreen(
     renameTarget?.let { player ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Spieler umbenennen") },
+            title = { Text("Spieler bearbeiten") },
             text = {
                 OutlinedTextField(
                     value = renameDraft,
@@ -145,7 +179,32 @@ fun PlayerListScreen(
                 ) { Text("Speichern") }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Abbrechen") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canDeleteTarget) {
+                        TextButton(
+                            onClick = { confirmDeleteTarget = player; renameTarget = null },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Löschen") }
+                    }
+                    TextButton(onClick = { renameTarget = null }) { Text("Abbrechen") }
+                }
+            },
+        )
+    }
+
+    confirmDeleteTarget?.let { player ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTarget = null },
+            title = { Text("Spieler löschen") },
+            text = { Text("\"${player.name}\" dauerhaft entfernen?") },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.deletePlayer(player.id); confirmDeleteTarget = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Löschen") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteTarget = null }) { Text("Abbrechen") }
             },
         )
     }
@@ -179,9 +238,7 @@ private fun PlayerRow(
     ) {
         Text(player.name, fontWeight = FontWeight.Medium)
         val balanceColor = if (player.totalBalancePts >= 0)
-            MaterialTheme.colorScheme.primary
-        else
-            MaterialTheme.colorScheme.error
+            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         Text(
             formatPts(player.totalBalancePts, LocalDisplayInCents.current),
             color = balanceColor,

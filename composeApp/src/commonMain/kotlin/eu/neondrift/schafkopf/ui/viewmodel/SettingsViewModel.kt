@@ -2,18 +2,11 @@ package eu.neondrift.schafkopf.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import eu.neondrift.schafkopf.data.repository.PlayerRepository
-import eu.neondrift.schafkopf.data.repository.RoundRepository
-import eu.neondrift.schafkopf.data.repository.RulesetRepository
-import eu.neondrift.schafkopf.data.repository.SessionRepository
+import eu.neondrift.schafkopf.data.SessionImportService
 import eu.neondrift.schafkopf.data.repository.SettingsRepository
 import eu.neondrift.schafkopf.domain.CsvImporter
-import eu.neondrift.schafkopf.domain.model.GameCategory
-import eu.neondrift.schafkopf.domain.model.Round
-import eu.neondrift.schafkopf.domain.model.RoundResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -26,10 +19,7 @@ data class SettingsState(
 
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
-    private val sessionRepository: SessionRepository,
-    private val playerRepository: PlayerRepository,
-    private val rulesetRepository: RulesetRepository,
-    private val roundRepository: RoundRepository,
+    private val importService: SessionImportService,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SettingsState())
@@ -75,64 +65,11 @@ class SettingsViewModel(
         val parsed = _state.value.pendingImport ?: return
         viewModelScope.launch {
             try {
-                val config = rulesetRepository.getDefault()
-                    ?: rulesetRepository.observeAll().first().firstOrNull()
-                    ?: return@launch
-
-                val gameTypes = rulesetRepository.getEnabledGameTypes(config.id)
-                val fallbackGameType = gameTypes.firstOrNull() ?: return@launch
-
-                val sessionId = sessionRepository.create(
-                    name = sessionName,
-                    gameConfigId = config.id,
-                )
-
-                val playerIdMap = mutableMapOf<String, Long>()
-                parsed.playerNames.forEachIndexed { index, name ->
-                    val existing = playerRepository.getByNameExact(name)
-                    val playerId = if (existing != null) existing.id else playerRepository.insert(name)
-                    playerIdMap[name] = playerId
-                    sessionRepository.addPlayer(sessionId, playerId, name, index)
+                val sessionId = importService.import(parsed, sessionName)
+                if (sessionId == null) {
+                    _state.update { it.copy(importError = "Kein Regelsatz vorhanden.") }
+                    return@launch
                 }
-
-                val balanceAccum = parsed.playerNames.associateWith { 0 }.toMutableMap()
-
-                for (round in parsed.rounds) {
-                    val gt = gameTypes.firstOrNull { it.name.equals(round.gameTypeName, ignoreCase = true) }
-                        ?: fallbackGameType
-                    val declarerId = playerIdMap[round.declarerName]
-                    val partnerId = playerIdMap[round.partnerName].takeIf { round.partnerName.isNotBlank() }
-
-                    val roundModel = Round(
-                        sessionId = sessionId,
-                        gameTypeId = gt.id,
-                        gameTypeName = round.gameTypeName,
-                        gameCategory = gt.category,
-                        declarerId = declarerId,
-                        partnerId = partnerId,
-                        result = round.result,
-                        valuePts = round.valuePts,
-                    )
-
-                    val payments = round.payments.mapKeys { (name, _) ->
-                        playerIdMap[name] ?: return@mapKeys -1L
-                    }.filterKeys { it != -1L }
-
-                    roundRepository.insert(roundModel, payments)
-
-                    for ((name, amount) in round.payments) {
-                        balanceAccum[name] = (balanceAccum[name] ?: 0) + amount
-                    }
-                }
-
-                for ((name, balance) in balanceAccum) {
-                    val playerId = playerIdMap[name] ?: continue
-                    sessionRepository.updatePlayerBalance(sessionId, playerId, balance)
-                    playerRepository.updateBalance(playerId, balance)
-                }
-
-                sessionRepository.finish(sessionId)
-
                 _state.update { it.copy(pendingImport = null, importSuccess = true) }
             } catch (e: Exception) {
                 _state.update { it.copy(importError = "Import fehlgeschlagen: ${e.message}") }

@@ -19,8 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -77,6 +79,7 @@ fun RulesetEditorScreen(
     var editingGameType by remember { mutableStateOf<GameType?>(null) }
     var showAddModifierDialog by remember { mutableStateOf(false) }
     var editingModifier by remember { mutableStateOf<SchafkopfModifier?>(null) }
+    var fabMenuExpanded by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LifecycleResumeEffect(Unit) {
@@ -117,11 +120,29 @@ fun RulesetEditorScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAddGameTypeDialog = true },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Spieltyp hinzufügen") },
-            )
+            Box {
+                ExtendedFloatingActionButton(
+                    onClick = { fabMenuExpanded = true },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Hinzufügen") },
+                )
+                DropdownMenu(expanded = fabMenuExpanded, onDismissRequest = { fabMenuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Spieltyp hinzufügen") },
+                        onClick = {
+                            fabMenuExpanded = false
+                            showAddGameTypeDialog = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Modifikator hinzufügen") },
+                        onClick = {
+                            fabMenuExpanded = false
+                            showAddModifierDialog = true
+                        },
+                    )
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -148,16 +169,7 @@ fun RulesetEditorScreen(
                 }
 
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Modifikatoren", style = MaterialTheme.typography.titleMedium)
-                        IconButton(onClick = { showAddModifierDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Modifikator hinzufügen")
-                        }
-                    }
+                    Text("Modifikatoren", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 }
                 items(state.modifiers) { mod ->
                     ModifierRow(

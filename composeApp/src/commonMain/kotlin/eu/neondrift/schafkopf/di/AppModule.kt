@@ -1,6 +1,7 @@
 package eu.neondrift.schafkopf.di
 
 import eu.neondrift.schafkopf.data.DatabaseDriverFactory
+import eu.neondrift.schafkopf.data.SessionImportService
 import eu.neondrift.schafkopf.data.repository.ModifierRepository
 import eu.neondrift.schafkopf.data.repository.PlayerRepository
 import eu.neondrift.schafkopf.data.repository.RoundRepository
@@ -16,6 +17,7 @@ import eu.neondrift.schafkopf.ui.viewmodel.SessionDetailViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionEditViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SessionListViewModel
 import eu.neondrift.schafkopf.ui.viewmodel.SettingsViewModel
+import eu.neondrift.schafkopf.ui.viewmodel.SyncViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,13 +46,15 @@ val appModule = module {
             }
         }
     }
+    single { SessionImportService(get(), get(), get(), get()) }
 
     viewModel { SessionListViewModel(get(), get()) }
     viewModel { params -> SessionDetailViewModel(params.get(), get(), get(), get(), get()) }
-    viewModel { params -> RecordRoundViewModel(params.get(), get(), get(), get(), get(), get()) }
+    viewModel { params -> RecordRoundViewModel(params.get(), get(), get(), get(), get()) }
     viewModel { PlayerListViewModel(get()) }
     viewModel { params -> PlayerDetailViewModel(params.get(), get()) }
     viewModel { params -> RulesetEditorViewModel(params.get(), get(), get()) }
     viewModel { params -> SessionEditViewModel(params.get(), get(), get()) }
-    viewModel { SettingsViewModel(get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(get(), get()) }
+    viewModel { SyncViewModel(get(), get(), get()) }
 }

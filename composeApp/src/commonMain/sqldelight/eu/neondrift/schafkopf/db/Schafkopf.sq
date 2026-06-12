@@ -170,6 +170,20 @@ SELECT * FROM player WHERE name = ? COLLATE NOCASE;
 insertPlayer:
 INSERT INTO player (name, total_balance_pts, created_at) VALUES (?, 0, ?);
 
+deleteSessionPlayersByPlayer:
+DELETE FROM session_player WHERE player_id = ?;
+
+deletePlayer:
+DELETE FROM player WHERE id = ?;
+
+-- All round-table references to a player. Payments alone are not enough:
+-- a player who only ever sat out has no payments but is still referenced
+-- via round.sitting_out_player_id (FK would block the delete).
+countPlayerRoundReferences:
+SELECT (SELECT COUNT(*) FROM round_payment WHERE player_id = :playerId)
+     + (SELECT COUNT(*) FROM round WHERE sitting_out_player_id = :playerId
+            OR declarer_id = :playerId OR partner_id = :playerId);
+
 updatePlayerBalance:
 UPDATE player SET total_balance_pts = total_balance_pts + ? WHERE id = ?;
 

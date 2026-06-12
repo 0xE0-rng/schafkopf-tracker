@@ -76,6 +76,30 @@ data class Modifier(
         else triggerResult.split(",").mapNotNull { runCatching { RoundResult.valueOf(it.trim()) }.getOrNull() }.toSet()
 }
 
+/**
+ * How a modifier behaves on the record-game page. Derived from the data —
+ * the single source of truth for the grouping done in state and UI:
+ * - LAUFENDE: no chip; applies automatically from the laufende count
+ * - RESULT_TRIGGERED: rendered as a Schneider/Schwarz result chip; applies automatically from the result
+ * - TOGGLE: user-toggleable chip (inline or behind the ··· row per displayLocation)
+ */
+enum class ModifierKind { TOGGLE, RESULT_TRIGGERED, LAUFENDE }
+
+val Modifier.kind: ModifierKind
+    get() = when {
+        effectType == ModifierEffectType.ADD_LAUFENDE -> ModifierKind.LAUFENDE
+        triggerResult.isNotEmpty() -> ModifierKind.RESULT_TRIGGERED
+        else -> ModifierKind.TOGGLE
+    }
+
+fun Modifier.triggersOnSchneider(): Boolean = triggeredByResults().any {
+    it == RoundResult.WIN_SCHNEIDER || it == RoundResult.LOSS_SCHNEIDER
+}
+
+fun Modifier.triggersOnSchwarz(): Boolean = triggeredByResults().any {
+    it == RoundResult.WIN_SCHWARZ || it == RoundResult.LOSS_SCHWARZ
+}
+
 data class AppliedModifier(
     val modifierId: Long,
     val modifierName: String,

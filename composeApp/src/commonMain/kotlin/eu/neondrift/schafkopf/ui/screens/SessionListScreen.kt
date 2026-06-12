@@ -56,9 +56,7 @@ fun SessionListScreen(
     var editSessionId by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Schafkopf") })
-        },
+        topBar = { TopAppBar(title = { Text("Schreiber") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateSheet = true }) {
                 Icon(Icons.Default.Add, contentDescription = "Neue Session")

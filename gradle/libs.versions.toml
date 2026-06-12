@@ -11,6 +11,9 @@ koin = "4.0.0"
 koinComposeViewmodel = "4.0.0"
 kotlinxDatetime = "0.6.1"
 kotlinxCoroutines = "1.9.0"
+streamWebrtc = "1.3.8"
+qrose = "1.0.1"
+codeScanner = "16.1.0"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
 espresso = "3.6.1"
@@ -36,6 +39,13 @@ sqldelight-async-extensions = { group = "app.cash.sqldelight", name = "async-ext
 # Koin
 koin-android = { group = "io.insert-koin", name = "koin-android", version.ref = "koin" }
 koin-compose-viewmodel-nav = { group = "io.insert-koin", name = "koin-compose-viewmodel-navigation", version.ref = "koinComposeViewmodel" }
+
+# WebRTC (Android only — device sync)
+stream-webrtc-android = { group = "io.getstream", name = "stream-webrtc-android", version.ref = "streamWebrtc" }
+
+# QR codes (device sync)
+qrose = { group = "io.github.alexzhirkevich", name = "qrose", version.ref = "qrose" }
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
 
 # Kotlin
 kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinxDatetime" }

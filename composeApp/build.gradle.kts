@@ -11,6 +11,26 @@ plugins {
     alias(libs.plugins.sqldelight)
 }
 
+// Single source of truth for the app version: also written into the generated BuildInfo.kt
+val appVersionName = "0.1.0"
+
+val generateBuildInfo = tasks.register("generateBuildInfo") {
+    val outputDir = layout.buildDirectory.dir("generated/buildInfo")
+    inputs.property("appVersionName", appVersionName)
+    outputs.dir(outputDir)
+    doLast {
+        val file = outputDir.get().asFile.resolve("eu/neondrift/schafkopf/BuildInfo.kt")
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            package eu.neondrift.schafkopf
+
+            const val APP_VERSION = "$appVersionName"
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
 kotlin {
     androidTarget {
         @OptIn(ExperimentalKotlinGradlePluginApi::class)
@@ -50,6 +70,9 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generateBuildInfo)
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
@@ -64,6 +87,7 @@ kotlin {
             implementation(libs.sqldelight.coroutines)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.qrose)
         }
 
         commonTest.dependencies {
@@ -76,6 +100,8 @@ kotlin {
             implementation(libs.sqldelight.android.driver)
             implementation(libs.sqldelight.async.extensions)
             implementation(libs.koin.android)
+            implementation(libs.stream.webrtc.android)
+            implementation(libs.play.services.code.scanner)
         }
 
         iosMain.dependencies {
@@ -97,7 +123,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = appVersionName
     }
 
     buildTypes {

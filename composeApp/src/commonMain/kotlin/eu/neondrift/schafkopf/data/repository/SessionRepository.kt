@@ -36,19 +36,24 @@ class SessionRepository(private val db: SchafkopfDatabase) {
         gameConfigId: Long,
         pointValueNumerator: Int = 1,
         pointValueDenominator: Int = 1,
+        startedAt: Instant = Clock.System.now(),
     ): Long = withContext(Dispatchers.IO) {
         db.schafkopfQueries.insertSession(
             name = name,
             game_config_id = gameConfigId,
             point_value_numerator = pointValueNumerator.toLong(),
             point_value_denominator = pointValueDenominator.toLong(),
-            started_at = Clock.System.now().toEpochMilliseconds(),
+            started_at = startedAt.toEpochMilliseconds(),
         )
         db.schafkopfQueries.lastInsertRowId().executeAsOne()
     }
 
-    suspend fun finish(sessionId: Long) = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.finishSession(Clock.System.now().toEpochMilliseconds(), sessionId)
+    suspend fun finish(sessionId: Long, endedAt: Instant = Clock.System.now()) = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.finishSession(endedAt.toEpochMilliseconds(), sessionId)
+    }
+
+    suspend fun getAll(): List<Session> = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectAllSessions().executeAsList().map { it.toSession() }
     }
 
     suspend fun getActivePlayers(sessionId: Long): List<SessionPlayer> = withContext(Dispatchers.IO) {
@@ -115,14 +120,16 @@ class SessionRepository(private val db: SchafkopfDatabase) {
     }
 
     suspend fun delete(sessionId: Long) = withContext(Dispatchers.IO) {
-        // Reverse global player balances before deletion
-        val sessionPlayers = db.schafkopfQueries.selectAllSessionPlayers(sessionId).executeAsList()
-        for (sp in sessionPlayers) {
-            if (sp.balance_pts != 0L) {
-                db.schafkopfQueries.updatePlayerBalance(-sp.balance_pts, sp.player_id)
+        db.transaction {
+            // Reverse global player balances before deletion
+            val sessionPlayers = db.schafkopfQueries.selectAllSessionPlayers(sessionId).executeAsList()
+            for (sp in sessionPlayers) {
+                if (sp.balance_pts != 0L) {
+                    db.schafkopfQueries.updatePlayerBalance(-sp.balance_pts, sp.player_id)
+                }
             }
+            db.schafkopfQueries.deleteSession(sessionId)
         }
-        db.schafkopfQueries.deleteSession(sessionId)
     }
 
     suspend fun rename(sessionId: Long, name: String) = withContext(Dispatchers.IO) {

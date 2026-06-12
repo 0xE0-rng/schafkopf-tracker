@@ -30,7 +30,9 @@ import eu.neondrift.schafkopf.ui.screens.RulesetEditorScreen
 import eu.neondrift.schafkopf.ui.screens.RulesetListScreen
 import eu.neondrift.schafkopf.ui.screens.SessionDetailScreen
 import eu.neondrift.schafkopf.ui.screens.SessionListScreen
+import eu.neondrift.schafkopf.ui.screens.AboutScreen
 import eu.neondrift.schafkopf.ui.screens.SettingsScreen
+import eu.neondrift.schafkopf.ui.screens.SyncScreen
 import eu.neondrift.schafkopf.ui.screens.YamlViewScreen
 import org.koin.compose.koinInject
 
@@ -131,7 +133,15 @@ fun SchafkopfNavHost() {
             composable("settings") {
                 SettingsScreen(
                     onRulesetsClick = { navController.navigate("settings/rulesets") },
+                    onAboutClick = { navController.navigate("settings/about") },
+                    onSyncClick = { navController.navigate("settings/sync") },
                 )
+            }
+            composable("settings/about") {
+                AboutScreen(onBack = { navController.popBackStack() })
+            }
+            composable("settings/sync") {
+                SyncScreen(onBack = { navController.popBackStack() })
             }
             composable("settings/rulesets") {
                 RulesetListScreen(

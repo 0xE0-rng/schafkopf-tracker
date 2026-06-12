@@ -1,6 +1,7 @@
 package eu.neondrift.schafkopf.domain
 
 import eu.neondrift.schafkopf.domain.model.RoundResult
+import kotlinx.datetime.LocalDate
 
 object CsvImporter {
 
@@ -11,6 +12,7 @@ object CsvImporter {
         val result: RoundResult,
         val valuePts: Int,
         val payments: Map<String, Int>,
+        val date: LocalDate? = null,
     )
 
     data class ParsedSession(
@@ -33,6 +35,7 @@ object CsvImporter {
             val cols = parseCsvLine(line)
             if (cols.size < 7 + playerNames.size) continue
 
+            val date = parseGermanDate(cols[1])
             val gameTypeName = cols[2]
             val declarerName = cols[3]
             val partnerName = cols[4]
@@ -45,11 +48,21 @@ object CsvImporter {
                 name to (raw.toIntOrNull() ?: 0)
             }.toMap()
 
-            rounds.add(ParsedRound(gameTypeName, declarerName, partnerName, result, valuePts, payments))
+            rounds.add(ParsedRound(gameTypeName, declarerName, partnerName, result, valuePts, payments, date))
         }
 
         if (playerNames.isEmpty() || rounds.isEmpty()) return null
         return ParsedSession(playerNames, rounds)
+    }
+
+    // Export writes dates as "d.M.yyyy"
+    private fun parseGermanDate(raw: String): LocalDate? {
+        val parts = raw.trim().split('.')
+        if (parts.size != 3) return null
+        val day = parts[0].toIntOrNull() ?: return null
+        val month = parts[1].toIntOrNull() ?: return null
+        val year = parts[2].toIntOrNull() ?: return null
+        return runCatching { LocalDate(year, month, day) }.getOrNull()
     }
 
     private fun parseCsvLine(line: String): List<String> {

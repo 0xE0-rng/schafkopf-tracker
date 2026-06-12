@@ -131,10 +131,12 @@ fun RecordRoundSheet(
                         onSelectPartner = viewModel::selectPartner,
                     )
                     RecordRoundStep.ResultStep -> ResultStepContent(
-                        players = state.playingPlayers,
                         result = state.result,
                         laufende = state.laufende,
-                        modifiers = state.modifiers,
+                        inlineModifiers = state.inlineToggleModifiers,
+                        overflowModifiers = state.overflowToggleModifiers,
+                        schneiderModifier = state.schneiderModifier,
+                        schwarzModifier = state.schwarzModifier,
                         appliedModifierIds = state.appliedModifierIds,
                         minLaufende = state.selectedGameType?.minLaufende ?: 3,
                         previewValuePts = state.previewValuePts,
@@ -296,10 +298,12 @@ private fun DeclarerStepContent(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ResultStepContent(
-    players: List<SessionPlayer>,
     result: RoundResult?,
     laufende: Int,
-    modifiers: List<SchafkopfModifier>,
+    inlineModifiers: List<SchafkopfModifier>,
+    overflowModifiers: List<SchafkopfModifier>,
+    schneiderModifier: SchafkopfModifier?,
+    schwarzModifier: SchafkopfModifier?,
     appliedModifierIds: Set<Long>,
     minLaufende: Int,
     previewValuePts: Int,
@@ -309,6 +313,8 @@ private fun ResultStepContent(
     onConfirm: () -> Unit,
 ) {
     val displayInCents = LocalDisplayInCents.current
+    var overflowExpanded by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Win/Loss
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -324,47 +330,58 @@ private fun ResultStepContent(
             ) { Text("Verloren") }
         }
 
-        // All chips: Schneider, Schwarz, then all modifiers (always + overflow)
+        // Result chips come from the configured Schneider/Schwarz modifiers (icon + name);
+        // no chip is shown when the ruleset has no matching enabled modifier.
         if (result != null) {
             val isWin = result == RoundResult.WIN || result == RoundResult.WIN_SCHNEIDER || result == RoundResult.WIN_SCHWARZ
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilterChip(
-                    selected = result == (if (isWin) RoundResult.WIN_SCHNEIDER else RoundResult.LOSS_SCHNEIDER) ||
-                        result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
-                    onClick = {
-                        val next = when (result) {
-                            RoundResult.WIN -> RoundResult.WIN_SCHNEIDER
-                            RoundResult.WIN_SCHNEIDER -> RoundResult.WIN
-                            RoundResult.WIN_SCHWARZ -> RoundResult.WIN_SCHNEIDER
-                            RoundResult.LOSS -> RoundResult.LOSS_SCHNEIDER
-                            RoundResult.LOSS_SCHNEIDER -> RoundResult.LOSS
-                            RoundResult.LOSS_SCHWARZ -> RoundResult.LOSS_SCHNEIDER
-                        }
-                        onSelectResult(next)
-                    },
-                    label = { Text("Schneider") },
-                )
-                FilterChip(
-                    selected = result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
-                    onClick = {
-                        val next = when (result) {
-                            RoundResult.WIN, RoundResult.WIN_SCHNEIDER -> RoundResult.WIN_SCHWARZ
-                            RoundResult.WIN_SCHWARZ -> RoundResult.WIN
-                            RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER -> RoundResult.LOSS_SCHWARZ
-                            RoundResult.LOSS_SCHWARZ -> RoundResult.LOSS
-                        }
-                        onSelectResult(next)
-                    },
-                    label = { Text("Schwarz") },
-                )
-                modifiers.forEach { mod ->
-                    val requirementMet = mod.requiresModifierId == null || mod.requiresModifierId in appliedModifierIds
+                if (schneiderModifier != null) {
                     FilterChip(
-                        selected = mod.id in appliedModifierIds,
-                        onClick = { if (requirementMet) onToggleModifier(mod.id) },
-                        enabled = requirementMet,
-                        label = { Text(if (mod.icon.isNotEmpty()) "${mod.icon} ${mod.name}" else mod.name) },
+                        selected = result == (if (isWin) RoundResult.WIN_SCHNEIDER else RoundResult.LOSS_SCHNEIDER) ||
+                            result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
+                        onClick = {
+                            val next = when (result) {
+                                RoundResult.WIN -> RoundResult.WIN_SCHNEIDER
+                                RoundResult.WIN_SCHNEIDER -> RoundResult.WIN
+                                RoundResult.WIN_SCHWARZ -> RoundResult.WIN_SCHNEIDER
+                                RoundResult.LOSS -> RoundResult.LOSS_SCHNEIDER
+                                RoundResult.LOSS_SCHNEIDER -> RoundResult.LOSS
+                                RoundResult.LOSS_SCHWARZ -> RoundResult.LOSS_SCHNEIDER
+                            }
+                            onSelectResult(next)
+                        },
+                        label = { Text(schneiderModifier.chipLabel()) },
                     )
+                }
+                if (schwarzModifier != null) {
+                    FilterChip(
+                        selected = result == (if (isWin) RoundResult.WIN_SCHWARZ else RoundResult.LOSS_SCHWARZ),
+                        onClick = {
+                            val next = when (result) {
+                                RoundResult.WIN, RoundResult.WIN_SCHNEIDER -> RoundResult.WIN_SCHWARZ
+                                RoundResult.WIN_SCHWARZ -> RoundResult.WIN
+                                RoundResult.LOSS, RoundResult.LOSS_SCHNEIDER -> RoundResult.LOSS_SCHWARZ
+                                RoundResult.LOSS_SCHWARZ -> RoundResult.LOSS
+                            }
+                            onSelectResult(next)
+                        },
+                        label = { Text(schwarzModifier.chipLabel()) },
+                    )
+                }
+                inlineModifiers.forEach { mod ->
+                    ToggleModifierChip(mod, appliedModifierIds, onToggleModifier)
+                }
+                if (overflowModifiers.isNotEmpty()) {
+                    FilterChip(
+                        selected = overflowExpanded || overflowModifiers.any { it.id in appliedModifierIds },
+                        onClick = { overflowExpanded = !overflowExpanded },
+                        label = { Text("···") },
+                    )
+                }
+                if (overflowExpanded) {
+                    overflowModifiers.forEach { mod ->
+                        ToggleModifierChip(mod, appliedModifierIds, onToggleModifier)
+                    }
                 }
             }
         }
@@ -409,6 +426,24 @@ private fun ResultStepContent(
             Text("Aufzeichnen")
         }
     }
+}
+
+private fun SchafkopfModifier.chipLabel(): String =
+    if (icon.isNotEmpty()) "$icon $name" else name
+
+@Composable
+private fun ToggleModifierChip(
+    modifier: SchafkopfModifier,
+    appliedModifierIds: Set<Long>,
+    onToggle: (Long) -> Unit,
+) {
+    val requirementMet = modifier.requiresModifierId == null || modifier.requiresModifierId in appliedModifierIds
+    FilterChip(
+        selected = modifier.id in appliedModifierIds,
+        onClick = { if (requirementMet) onToggle(modifier.id) },
+        enabled = requirementMet,
+        label = { Text(modifier.chipLabel()) },
+    )
 }
 
 @Composable

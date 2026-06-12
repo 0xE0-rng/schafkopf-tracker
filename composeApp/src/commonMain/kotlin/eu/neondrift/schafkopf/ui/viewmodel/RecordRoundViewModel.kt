@@ -3,22 +3,27 @@ package eu.neondrift.schafkopf.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.neondrift.schafkopf.data.repository.ModifierRepository
-import eu.neondrift.schafkopf.data.repository.PlayerRepository
 import eu.neondrift.schafkopf.data.repository.RoundRepository
 import eu.neondrift.schafkopf.data.repository.RulesetRepository
 import eu.neondrift.schafkopf.data.repository.SessionRepository
 import eu.neondrift.schafkopf.domain.ScoreCalculator
 import eu.neondrift.schafkopf.domain.RoundInput
+import eu.neondrift.schafkopf.domain.nextDealerSeat
+import eu.neondrift.schafkopf.domain.resolveDealerSeat
 import eu.neondrift.schafkopf.domain.model.AppliedModifier
 import eu.neondrift.schafkopf.domain.model.GameCategory
 import eu.neondrift.schafkopf.domain.model.GameConfig
 import eu.neondrift.schafkopf.domain.model.GameType
 import eu.neondrift.schafkopf.domain.model.Modifier
-import eu.neondrift.schafkopf.domain.model.ModifierEffectType
+import eu.neondrift.schafkopf.domain.model.ModifierDisplayLocation
+import eu.neondrift.schafkopf.domain.model.ModifierKind
 import eu.neondrift.schafkopf.domain.model.Round
 import eu.neondrift.schafkopf.domain.model.RoundResult
 import eu.neondrift.schafkopf.domain.model.Session
 import eu.neondrift.schafkopf.domain.model.SessionPlayer
+import eu.neondrift.schafkopf.domain.model.kind
+import eu.neondrift.schafkopf.domain.model.triggersOnSchneider
+import eu.neondrift.schafkopf.domain.model.triggersOnSchwarz
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -39,9 +44,7 @@ data class RecordRoundState(
     val playingPlayers: List<SessionPlayer> = emptyList(),
     val config: GameConfig? = null,
     val session: Session? = null,
-    val modifiers: List<Modifier> = emptyList(),
-    val resultModifiers: List<Modifier> = emptyList(),
-    val laufendeModifiers: List<Modifier> = emptyList(),
+    val allModifiers: List<Modifier> = emptyList(),
     val appliedModifierIds: Set<Long> = emptySet(),
     val selectedGameType: GameType? = null,
     val sittingOutPlayerId: Long? = null,
@@ -57,10 +60,25 @@ data class RecordRoundState(
     val previewValuePts: Int = 0,
     val isSaved: Boolean = false,
 ) {
-    fun getAppliedModifiers(): List<AppliedModifier> {
-        val allDefs = modifiers + resultModifiers + laufendeModifiers
+    // Single source of truth: every grouping is derived from allModifiers via Modifier.kind
+    val toggleModifiers: List<Modifier> get() = allModifiers.filter { it.kind == ModifierKind.TOGGLE }
+    val resultModifiers: List<Modifier> get() = allModifiers.filter { it.kind == ModifierKind.RESULT_TRIGGERED }
+    val laufendeModifiers: List<Modifier> get() = allModifiers.filter { it.kind == ModifierKind.LAUFENDE }
 
-        val playerApplied = modifiers
+    val inlineToggleModifiers: List<Modifier>
+        get() = toggleModifiers.filter { it.displayLocation == ModifierDisplayLocation.ALWAYS }
+    val overflowToggleModifiers: List<Modifier>
+        get() = toggleModifiers.filter { it.displayLocation == ModifierDisplayLocation.OVERFLOW }
+
+    /** The configured modifier rendered as the Schneider result chip, if any. */
+    val schneiderModifier: Modifier? get() = resultModifiers.firstOrNull { it.triggersOnSchneider() }
+
+    /** The configured modifier rendered as the Schwarz result chip, if any. */
+    val schwarzModifier: Modifier?
+        get() = resultModifiers.firstOrNull { it.triggersOnSchwarz() && !it.triggersOnSchneider() }
+
+    fun getAppliedModifiers(): List<AppliedModifier> {
+        val playerApplied = toggleModifiers
             .filter { it.id in appliedModifierIds }
             .map { AppliedModifier(it.id, it.name, it.effectType, it.effectValue, it.icon) }
 
@@ -75,15 +93,31 @@ data class RecordRoundState(
         } else emptyList()
 
         return (playerApplied + triggered + laufendeApplied)
-            .sortedBy { am -> allDefs.find { it.id == am.modifierId }?.sortOrder ?: Int.MAX_VALUE }
+            .sortedBy { am -> allModifiers.find { it.id == am.modifierId }?.sortOrder ?: Int.MAX_VALUE }
     }
+
+    // The selected player is the loser, or the winner when Durchmarsch is on —
+    // the two selections must never clear each other.
+    fun withRamschLoser(playerId: Long): RecordRoundState =
+        copy(ramschLoserId = playerId)
+
+    fun withDurchmarschToggled(): RecordRoundState =
+        copy(isDurchmarsch = !isDurchmarsch)
+
+    fun cleared(): RecordRoundState = RecordRoundState(
+        session = session,
+        activePlayers = activePlayers,
+        playingPlayers = activePlayers,
+        config = config,
+        gameTypes = gameTypes,
+        allModifiers = allModifiers,
+    )
 }
 
 class RecordRoundViewModel(
     private val sessionId: Long,
     private val sessionRepository: SessionRepository,
     private val roundRepository: RoundRepository,
-    private val playerRepository: PlayerRepository,
     private val rulesetRepository: RulesetRepository,
     private val modifierRepository: ModifierRepository,
 ) : ViewModel() {
@@ -100,11 +134,6 @@ class RecordRoundViewModel(
             val allModifiers = config?.let {
                 modifierRepository.getByConfig(it.id).filter { m -> m.isEnabled }
             } ?: emptyList()
-            val laufendeModifiers = allModifiers.filter { it.effectType == ModifierEffectType.ADD_LAUFENDE }
-            val resultModifiers = allModifiers.filter { it.triggerResult.isNotEmpty() }
-            val playerModifiers = allModifiers.filter {
-                it.triggerResult.isEmpty() && it.effectType != ModifierEffectType.ADD_LAUFENDE
-            }
 
             _state.update { s ->
                 s.copy(
@@ -113,9 +142,7 @@ class RecordRoundViewModel(
                     playingPlayers = activePlayers,
                     config = config,
                     gameTypes = gameTypes,
-                    modifiers = playerModifiers,
-                    resultModifiers = resultModifiers,
-                    laufendeModifiers = laufendeModifiers,
+                    allModifiers = allModifiers,
                 )
             }
         }
@@ -128,7 +155,7 @@ class RecordRoundViewModel(
         val isRamsch = gameType.category == GameCategory.RAMSCH
 
         if (is5Player) {
-            val dealerSeat = session?.currentDealerSeat ?: 0
+            val dealerSeat = resolveDealerSeat(activePlayers.map { it.seatOrder }, session?.currentDealerSeat ?: 0)
             val suggestedSittingOut = activePlayers.find { it.seatOrder == dealerSeat }?.playerId
             _state.update { s ->
                 s.copy(
@@ -208,10 +235,10 @@ class RecordRoundViewModel(
 
     fun toggleModifier(modifierId: Long) {
         _state.update { s ->
-            val modifier = s.modifiers.find { it.id == modifierId } ?: return@update s
+            val modifier = s.toggleModifiers.find { it.id == modifierId } ?: return@update s
             val isCurrentlyApplied = modifierId in s.appliedModifierIds
             val newIds = if (isCurrentlyApplied) {
-                val dependents = s.modifiers.filter { it.requiresModifierId == modifierId }.map { it.id }.toSet()
+                val dependents = s.toggleModifiers.filter { it.requiresModifierId == modifierId }.map { it.id }.toSet()
                 s.appliedModifierIds - modifierId - dependents
             } else {
                 val requiredId = modifier.requiresModifierId
@@ -253,27 +280,17 @@ class RecordRoundViewModel(
     }
 
     fun setRamschLoser(playerId: Long) {
-        _state.update { s -> s.copy(ramschLoserId = playerId, isDurchmarsch = false) }
+        _state.update { s -> s.withRamschLoser(playerId) }
         recalculatePreview()
     }
 
     fun toggleDurchmarsch() {
-        _state.update { s -> s.copy(isDurchmarsch = !s.isDurchmarsch, ramschLoserId = null) }
+        _state.update { s -> s.withDurchmarschToggled() }
         recalculatePreview()
     }
 
     fun reset() {
-        _state.update { s ->
-            RecordRoundState(
-                session = s.session,
-                activePlayers = s.activePlayers,
-                playingPlayers = s.activePlayers,
-                config = s.config,
-                gameTypes = s.gameTypes,
-                modifiers = s.modifiers,
-                resultModifiers = s.resultModifiers,
-            )
-        }
+        _state.update { s -> s.cleared() }
     }
 
     fun goBack() {
@@ -288,7 +305,14 @@ class RecordRoundViewModel(
                 }
             }
             RecordRoundStep.ResultStep -> RecordRoundStep.DeclarerStep
-            RecordRoundStep.RamschResultStep -> RecordRoundStep.DeclarerStep
+            // Ramsch skips the declarer step entirely, so back goes to where it came from
+            RecordRoundStep.RamschResultStep -> {
+                if (current.activePlayers.size >= 5) {
+                    RecordRoundStep.SittingOutStep(current.sittingOutPlayerId)
+                } else {
+                    RecordRoundStep.GameTypeStep
+                }
+            }
             RecordRoundStep.GameTypeStep -> RecordRoundStep.GameTypeStep
         }
         _state.update { s ->
@@ -356,14 +380,14 @@ class RecordRoundViewModel(
             }
 
             val result = if (gameType.isSie) RoundResult.WIN else (s.result ?: RoundResult.WIN)
-            val loserId = if (gameType.category == GameCategory.RAMSCH && s.isDurchmarsch) null else s.ramschLoserId
 
             val round = Round(
                 sessionId = sessionId,
                 gameTypeId = gameType.id,
                 gameTypeName = gameType.name,
                 gameCategory = gameType.category,
-                declarerId = if (gameType.category == GameCategory.RAMSCH) loserId else s.declarerId,
+                // For Ramsch this is the loser — or the winner when isDurchmarsch is set
+                declarerId = if (gameType.category == GameCategory.RAMSCH) s.ramschLoserId else s.declarerId,
                 partnerId = s.partnerId,
                 sittingOutPlayerId = s.sittingOutPlayerId,
                 result = result,
@@ -374,23 +398,19 @@ class RecordRoundViewModel(
                 dealerSeat = s.session?.currentDealerSeat ?: 0,
             )
 
+            // Balances are applied inside the same transaction as the round insert
             roundRepository.insert(
                 round = round,
-                payments = calculation.payments.mapValues { it.value },
+                payments = calculation.payments,
                 appliedModifiers = appliedModifiers,
                 ramschContraPlayerIds = s.ramschContraPlayerIds,
                 ramschJungfrauPlayerIds = s.ramschJungfrauPlayerIds,
                 ramschKlopfenPlayerIds = s.ramschKlopfenPlayerIds,
             )
 
-            for ((playerId, amount) in calculation.payments) {
-                sessionRepository.updatePlayerBalance(sessionId, playerId, amount)
-                playerRepository.updateBalance(playerId, amount)
-            }
-
             val session = s.session
             if (session != null && s.activePlayers.size >= 5) {
-                val nextSeat = (session.currentDealerSeat + 1) % s.activePlayers.size
+                val nextSeat = nextDealerSeat(s.activePlayers.map { it.seatOrder }, session.currentDealerSeat)
                 sessionRepository.updateDealerSeat(sessionId, nextSeat)
             }
 

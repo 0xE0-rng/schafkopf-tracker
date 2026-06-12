@@ -44,4 +44,10 @@ class PlayerListViewModel(
             }
         }
     }
+
+    suspend fun hasGames(id: Long): Boolean = playerRepository.hasGames(id)
+
+    fun deletePlayer(id: Long) {
+        viewModelScope.launch { playerRepository.deletePlayer(id) }
+    }
 }
