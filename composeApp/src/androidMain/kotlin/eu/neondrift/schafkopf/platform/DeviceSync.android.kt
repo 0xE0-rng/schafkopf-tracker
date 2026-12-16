@@ -5,12 +5,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
@@ -23,6 +26,7 @@ import org.webrtc.SessionDescription
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 import kotlin.coroutines.resume
@@ -45,6 +49,8 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
     companion object {
         private const val CODE_PREFIX = "SKS1:"
         private const val CHUNK_SIZE = 16_000
+        private const val MAX_SDP_BYTES = 64 * 1024
+        private const val BUFFER_HIGH_WATER_BYTES = 256L * 1024L
 
         @Volatile
         private var factoryInitialized = false
@@ -78,10 +84,12 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
 
     private val iceGatheringComplete = CompletableDeferred<Unit>()
     private val receiveBuffer = ByteArrayOutputStream()
+    private val closed = AtomicBoolean(false)
 
     private val factory: PeerConnectionFactory
     private val peerConnection: PeerConnection
     private var dataChannel: DataChannel? = null
+    private var dataChannelObserver: DataChannel.Observer? = null
 
     init {
         ensureInitialized(context)
@@ -95,7 +103,7 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
 
-        peerConnection = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
+        val createdPc = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
             override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) {
                 if (newState == PeerConnection.IceGatheringState.COMPLETE) {
                     iceGatheringComplete.complete(Unit)
@@ -122,12 +130,17 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
             override fun onAddStream(stream: MediaStream?) {}
             override fun onRemoveStream(stream: MediaStream?) {}
             override fun onRenegotiationNeeded() {}
-        }) ?: error("PeerConnection konnte nicht erstellt werden")
+        })
+        if (createdPc == null) {
+            runCatching { factory.dispose() }
+            error("PeerConnection konnte nicht erstellt werden")
+        }
+        peerConnection = createdPc
     }
 
     private fun attachDataChannel(channel: DataChannel) {
         dataChannel = channel
-        channel.registerObserver(object : DataChannel.Observer {
+        val observer = object : DataChannel.Observer {
             override fun onStateChange() {
                 when (channel.state()) {
                     DataChannel.State.OPEN -> _state.value = DeviceSyncState.CONNECTED
@@ -154,7 +167,13 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
             }
 
             override fun onBufferedAmountChange(previousAmount: Long) {}
-        })
+        }
+        dataChannelObserver = observer
+        channel.registerObserver(observer)
+        // Incoming data channels on the Guest frequently arrive already OPEN
+        if (channel.state() == DataChannel.State.OPEN) {
+            _state.value = DeviceSyncState.CONNECTED
+        }
     }
 
     override suspend fun createOffer(): String {
@@ -186,19 +205,41 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
         val bytes = message.encodeToByteArray()
         var offset = 0
         while (offset < bytes.size) {
+            while (!closed.get() && channel.state() == DataChannel.State.OPEN &&
+                channel.bufferedAmount() > BUFFER_HIGH_WATER_BYTES
+            ) {
+                delay(10)
+            }
+            if (closed.get() || channel.state() != DataChannel.State.OPEN) {
+                error("Verbindung während der Übertragung getrennt")
+            }
             val end = minOf(offset + CHUNK_SIZE, bytes.size)
             val marker = if (end == bytes.size) 'E' else 'C'
             val frame = ByteArray(end - offset + 1)
             frame[0] = marker.code.toByte()
             bytes.copyInto(frame, 1, offset, end)
-            channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame), true))
+            val ok = channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame), true))
+            if (!ok) error("Senden fehlgeschlagen")
             offset = end
+        }
+        // Wait for the SCTP send buffer to drain before reporting sent
+        withTimeoutOrNull(5_000) {
+            while (!closed.get() && channel.state() == DataChannel.State.OPEN && channel.bufferedAmount() > 0L) {
+                delay(15)
+            }
         }
     }
 
     override fun close() {
-        runCatching { dataChannel?.close() }
+        if (!closed.compareAndSet(false, true)) return
+        val dc = dataChannel
+        dataChannel = null
+        dataChannelObserver = null
+        runCatching { dc?.unregisterObserver() }
+        runCatching { dc?.close() }
+        runCatching { dc?.dispose() }
         runCatching { peerConnection.close() }
+        runCatching { peerConnection.dispose() }
         runCatching { factory.dispose() }
         if (_state.value != DeviceSyncState.FAILED) {
             _state.value = DeviceSyncState.CLOSED
@@ -246,34 +287,48 @@ private class AndroidDeviceSyncConnection(context: Context) : DeviceSyncConnecti
         })
     }
 
-    private fun encodeCode(sdp: String): String {
+    private suspend fun encodeCode(sdp: String): String = withContext(Dispatchers.Default) {
         val input = sdp.encodeToByteArray()
         val deflater = Deflater(Deflater.BEST_COMPRESSION)
-        deflater.setInput(input)
-        deflater.finish()
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(4096)
-        while (!deflater.finished()) {
-            out.write(buf, 0, deflater.deflate(buf))
+        try {
+            deflater.setInput(input)
+            deflater.finish()
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) out.write(buf, 0, n)
+            }
+            CODE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
+        } finally {
+            deflater.end()
         }
-        deflater.end()
-        return CODE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
     }
 
-    private fun decodeCode(code: String): String {
+    private suspend fun decodeCode(code: String): String = withContext(Dispatchers.Default) {
         val cleaned = code.filterNot { it.isWhitespace() }
         require(cleaned.startsWith(CODE_PREFIX)) { "Ungültiger Sync-Code" }
         val compressed = Base64.getUrlDecoder().decode(cleaned.removePrefix(CODE_PREFIX))
         val inflater = Inflater()
-        inflater.setInput(compressed)
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(4096)
-        while (!inflater.finished()) {
-            val n = inflater.inflate(buf)
-            if (n == 0 && inflater.needsInput()) break
-            out.write(buf, 0, n)
+        try {
+            inflater.setInput(compressed)
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            var totalBytes = 0
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n == 0) {
+                    if (inflater.needsDictionary()) error("Ungültiger Sync-Code (Wörterbuch nicht unterstützt)")
+                    if (inflater.needsInput()) break
+                    error("Ungültiger oder beschädigter Sync-Code")
+                }
+                totalBytes += n
+                require(totalBytes <= MAX_SDP_BYTES) { "Sync-Code überschreitet maximale Größe" }
+                out.write(buf, 0, n)
+            }
+            out.toByteArray().decodeToString()
+        } finally {
+            inflater.end()
         }
-        inflater.end()
-        return out.toByteArray().decodeToString()
     }
 }

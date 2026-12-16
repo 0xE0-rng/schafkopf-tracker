@@ -120,7 +120,7 @@ fun SyncScreen(onBack: () -> Unit) {
 
                 state.role == SyncRole.NONE -> {
                     Text(
-                        "Überträgt alle Sessions zwischen zwei Geräten — direkt, ohne Server. " +
+                        "Überträgt abgeschlossene Sessions zwischen zwei Geräten — direkt, ohne Server. " +
                             "Beide Geräte sollten im selben WLAN sein.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -193,8 +193,14 @@ fun SyncScreen(onBack: () -> Unit) {
 
                     // Step 2: paste the other device's code
                     val showRemoteInput = when {
-                        isHost -> state.localCode != null
+                        isHost -> state.localCode != null && !state.answerSubmitted
                         else -> state.localCode == null
+                    }
+                    if (isHost && state.answerSubmitted && !state.busy) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(Modifier.height(24.dp))
+                            Text("Verbindung wird aufgebaut…")
+                        }
                     }
                     if (showRemoteInput && !state.busy) {
                         Text(
@@ -249,6 +255,18 @@ fun SyncScreen(onBack: () -> Unit) {
                     "Verbindung fehlgeschlagen. Beide Geräte ins selbe WLAN bringen und erneut versuchen.",
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+
+            if (state.role != SyncRole.NONE && !state.finished &&
+                (state.error != null || state.connectionState == DeviceSyncState.FAILED || state.connectionState == DeviceSyncState.CLOSED)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        remoteCodeDraft = ""
+                        viewModel.reset()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Neu starten") }
             }
 
             Spacer(Modifier.height(24.dp))

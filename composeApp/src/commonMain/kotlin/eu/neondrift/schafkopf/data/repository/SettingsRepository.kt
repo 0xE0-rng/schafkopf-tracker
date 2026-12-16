@@ -26,13 +26,11 @@ class SettingsRepository(private val db: SchafkopfDatabase) {
 
     suspend fun setDefaultCentsPerPoint(value: Int) = withContext(Dispatchers.IO) {
         _defaultCentsPerPoint.value = value
-        db.schafkopfQueries.deleteAppSetting("default_cents_per_point")
-        db.schafkopfQueries.insertAppSetting("default_cents_per_point", value.toString())
+        db.schafkopfQueries.upsertAppSetting("default_cents_per_point", value.toString())
     }
 
     suspend fun setDisplayInCents(value: Boolean) = withContext(Dispatchers.IO) {
         _displayInCents.value = value
-        db.schafkopfQueries.deleteAppSetting("display_in_cents")
-        db.schafkopfQueries.insertAppSetting("display_in_cents", value.toString())
+        db.schafkopfQueries.upsertAppSetting("display_in_cents", value.toString())
     }
 }

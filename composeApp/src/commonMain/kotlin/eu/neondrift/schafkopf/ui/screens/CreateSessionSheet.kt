@@ -68,6 +68,7 @@ fun CreateSessionSheet(
     var configDropdownExpanded by remember { mutableStateOf(false) }
     val selectedPlayerIds = remember { mutableStateListOf<Long>() }
     var newPlayerName by remember { mutableStateOf("") }
+    var isCreating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         rulesetRepository.observeAll().collect { list ->
             configs = list
@@ -170,20 +171,23 @@ fun CreateSessionSheet(
 
             Button(
                 onClick = {
+                    if (isCreating) return@Button
                     val config = selectedConfig ?: return@Button
-                    val names = allPlayers
-                        .filter { it.id in selectedPlayerIds }
-                        .map { it.name }
+                    val selectedPlayers = selectedPlayerIds.mapNotNull { id ->
+                        allPlayers.find { it.id == id }
+                    }
+                    if (selectedPlayers.size < 4) return@Button
+                    isCreating = true
                     viewModel.createSession(
                         name = sessionName.ifBlank { defaultSessionName() },
                         gameConfigId = config.id,
-                        playerIds = selectedPlayerIds.toList(),
-                        playerNames = names,
+                        playerIds = selectedPlayers.map { it.id },
+                        playerNames = selectedPlayers.map { it.name },
                     )
                     scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = selectedConfig != null && selectedPlayerIds.size >= 4,
+                enabled = !isCreating && selectedConfig != null && selectedPlayerIds.size >= 4,
             ) {
                 Text("Session starten")
             }

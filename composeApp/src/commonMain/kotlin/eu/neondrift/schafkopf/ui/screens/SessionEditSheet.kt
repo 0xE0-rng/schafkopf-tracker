@@ -50,13 +50,20 @@ fun SessionEditSheet(
     sessionId: Long,
     onDismiss: () -> Unit,
 ) {
-    val viewModel = koinViewModel<SessionEditViewModel>(parameters = { parametersOf(sessionId) })
+    val viewModel = koinViewModel<SessionEditViewModel>(
+        key = "session_edit_$sessionId",
+        parameters = { parametersOf(sessionId) },
+    )
     val state by viewModel.state.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var removeCandidate by remember { mutableStateOf<SessionPlayer?>(null) }
     var removeCandidateHasGames by remember { mutableStateOf(false) }
     var showAddPlayer by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sessionId) {
+        viewModel.reload()
+    }
     LaunchedEffect(state.isDismissed) {
         if (state.isDismissed) onDismiss()
     }

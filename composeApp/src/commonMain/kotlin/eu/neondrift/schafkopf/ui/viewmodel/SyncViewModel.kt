@@ -8,13 +8,17 @@ import eu.neondrift.schafkopf.data.repository.SessionRepository
 import eu.neondrift.schafkopf.domain.CsvImporter
 import eu.neondrift.schafkopf.domain.SyncProtocol
 import eu.neondrift.schafkopf.domain.buildSessionCsv
+import eu.neondrift.schafkopf.domain.model.SessionStatus
 import eu.neondrift.schafkopf.platform.DeviceSyncConnection
 import eu.neondrift.schafkopf.platform.DeviceSyncState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 
@@ -25,6 +29,7 @@ data class SyncUiState(
     val localCode: String? = null,
     val connectionState: DeviceSyncState = DeviceSyncState.IDLE,
     val busy: Boolean = false,
+    val answerSubmitted: Boolean = false,
     val sentSessions: Int? = null,
     val importedSessions: Int? = null,
     val skippedSessions: Int? = null,
@@ -35,8 +40,8 @@ data class SyncUiState(
 
 /**
  * Bidirectional one-shot sync: once the data channel opens, both devices send
- * all their sessions and import every session they don't already have
- * (matched by name + exact start timestamp).
+ * all their finished sessions and import every session they don't already have
+ * (matched by exact start timestamp).
  */
 class SyncViewModel(
     private val sessionRepository: SessionRepository,
@@ -48,23 +53,43 @@ class SyncViewModel(
     val state = _state.asStateFlow()
 
     private var connection: DeviceSyncConnection? = null
+    private var stateJob: Job? = null
+    private var exchangeJob: Job? = null
+    private var exchangeStarted = false
 
     fun start(role: SyncRole, createConnection: () -> DeviceSyncConnection) {
         if (connection != null || role == SyncRole.NONE) return
-        _state.update { it.copy(role = role, busy = role == SyncRole.HOST, error = null) }
+        exchangeStarted = false
+        _state.update { it.copy(role = role, busy = role == SyncRole.HOST, error = null, answerSubmitted = false) }
 
         val conn = try {
             createConnection()
         } catch (e: Exception) {
-            _state.update { it.copy(error = "Sync konnte nicht gestartet werden: ${e.message}") }
+            _state.update { it.copy(busy = false, error = "Sync konnte nicht gestartet werden: ${e.message}") }
             return
         }
         connection = conn
 
-        viewModelScope.launch {
+        stateJob = viewModelScope.launch {
             conn.state.collect { s ->
                 _state.update { it.copy(connectionState = s) }
-                if (s == DeviceSyncState.CONNECTED) exchange(conn)
+                when (s) {
+                    DeviceSyncState.CONNECTED -> {
+                        if (!exchangeStarted) {
+                            exchangeStarted = true
+                            exchangeJob = viewModelScope.launch { exchange(conn) }
+                        }
+                    }
+                    DeviceSyncState.FAILED, DeviceSyncState.CLOSED -> {
+                        if (!_state.value.finished) {
+                            exchangeJob?.cancel()
+                            if (_state.value.error == null && s == DeviceSyncState.CLOSED && exchangeStarted) {
+                                _state.update { it.copy(error = "Verbindung vor Abschluss der Übertragung getrennt") }
+                            }
+                        }
+                    }
+                    else -> {}
+                }
             }
         }
 
@@ -83,14 +108,15 @@ class SyncViewModel(
     /** Host: the guest's answer code. Guest: the host's offer code. */
     fun submitRemoteCode(code: String) {
         val conn = connection ?: return
-        if (code.isBlank()) return
+        if (code.isBlank() || _state.value.busy) return
+        if (_state.value.role == SyncRole.HOST && _state.value.answerSubmitted) return
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
                 when (_state.value.role) {
                     SyncRole.HOST -> {
                         conn.acceptAnswer(code)
-                        _state.update { it.copy(busy = false) }
+                        _state.update { it.copy(busy = false, answerSubmitted = true) }
                     }
                     SyncRole.GUEST -> {
                         val answer = conn.acceptOffer(code)
@@ -104,22 +130,37 @@ class SyncViewModel(
         }
     }
 
+    fun reset() {
+        exchangeJob?.cancel()
+        exchangeJob = null
+        stateJob?.cancel()
+        stateJob = null
+        exchangeStarted = false
+        connection?.close()
+        connection = null
+        _state.value = SyncUiState()
+    }
+
     private suspend fun exchange(conn: DeviceSyncConnection) {
         try {
             val payload = buildPayload()
             conn.send(payload.first)
             _state.update { it.copy(sentSessions = payload.second) }
 
-            val received = conn.incoming.first()
+            val received = withTimeoutOrNull(30_000) { conn.incoming.first() }
+                ?: error("Zeitüberschreitung beim Warten auf Daten vom anderen Gerät")
             val (imported, skipped) = importPayload(received)
             _state.update { it.copy(importedSessions = imported, skippedSessions = skipped) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update { it.copy(error = "Sync fehlgeschlagen: ${e.message}") }
         }
     }
 
     private suspend fun buildPayload(): Pair<String, Int> {
-        val sessions = sessionRepository.getAll()
+        // Export finished sessions only so in-progress sessions aren't frozen on the peer
+        val sessions = sessionRepository.getAll().filter { it.status == SessionStatus.FINISHED }
         val syncSessions = sessions.map { session ->
             val players = sessionRepository.getAllPlayers(session.id)
             val rounds = roundRepository.observeBySession(session.id).first()
@@ -142,8 +183,9 @@ class SyncViewModel(
         var imported = 0
         var skipped = 0
         for (s in sessions) {
+            // Match by exact start timestamp so renaming a synced session does not duplicate balances
             val isDuplicate = existing.any {
-                it.name == s.name && it.startedAt.toEpochMilliseconds() == s.startedAtMillis
+                it.startedAt.toEpochMilliseconds() == s.startedAtMillis
             }
             val parsed = if (isDuplicate) null else CsvImporter.parse(s.csv)
             if (parsed == null) {
@@ -162,6 +204,8 @@ class SyncViewModel(
     }
 
     override fun onCleared() {
+        exchangeJob?.cancel()
+        stateJob?.cancel()
         connection?.close()
         connection = null
     }

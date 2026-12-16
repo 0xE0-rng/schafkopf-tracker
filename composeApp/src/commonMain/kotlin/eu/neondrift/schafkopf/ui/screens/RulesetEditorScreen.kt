@@ -441,14 +441,17 @@ private fun ModifierDialog(
             }
         },
         confirmButton = {
+            val parsedVal = effectValue.toIntOrNull()
+            val validVal = parsedVal != null && (if (effectType == ModifierEffectType.MULTIPLY) parsedVal >= 1 else parsedVal >= 0)
             Button(
                 onClick = {
-                    val value = effectValue.toIntOrNull() ?: (item?.effectValue ?: 2)
+                    val minVal = if (effectType == ModifierEffectType.MULTIPLY) 1 else 0
+                    val value = (effectValue.toIntOrNull() ?: (item?.effectValue ?: 2)).coerceAtLeast(minVal)
                     val order = sortOrder.toIntOrNull() ?: (item?.sortOrder ?: 0)
                     val triggerStr = if (effectType == ModifierEffectType.ADD_LAUFENDE) "" else selectedTriggers.joinToString(",") { it.name }
                     onConfirm(
                         (item ?: SchafkopfModifier(configId = configId, name = name, sortOrder = order)).copy(
-                            name = name,
+                            name = name.trim(),
                             icon = icon,
                             effectType = effectType,
                             effectValue = value,
@@ -458,7 +461,7 @@ private fun ModifierDialog(
                         )
                     )
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && validVal,
             ) { Text("Speichern") }
         },
         dismissButton = {
@@ -668,22 +671,25 @@ private fun EditGameTypeDialog(
             }
         },
         confirmButton = {
+            val validNumbers = (baseValue.toIntOrNull()?.let { it >= 0 } == true) &&
+                (minLaufende.toIntOrNull()?.let { it >= 0 } == true) &&
+                (ramschContraBonusPts.toIntOrNull()?.let { it >= 0 } ?: true)
             Button(
                 onClick = {
                     onConfirm(gameType.copy(
-                        name = name,
+                        name = name.trim(),
                         category = category,
-                        baseValuePts = baseValue.toIntOrNull() ?: gameType.baseValuePts,
-                        minLaufende = minLaufende.toIntOrNull() ?: gameType.minLaufende,
+                        baseValuePts = (baseValue.toIntOrNull() ?: gameType.baseValuePts).coerceAtLeast(0),
+                        minLaufende = (minLaufende.toIntOrNull() ?: gameType.minLaufende).coerceAtLeast(0),
                         sortOrder = sortOrder.toIntOrNull() ?: gameType.sortOrder,
                         ramschContraType = ramschContraType,
-                        ramschContraBonusPts = ramschContraBonusPts.toIntOrNull() ?: gameType.ramschContraBonusPts,
-                        ramschDurchmarschThreshold = ramschDurchmarschThreshold.toIntOrNull() ?: gameType.ramschDurchmarschThreshold,
+                        ramschContraBonusPts = (ramschContraBonusPts.toIntOrNull() ?: gameType.ramschContraBonusPts).coerceAtLeast(0),
+                        ramschDurchmarschThreshold = (ramschDurchmarschThreshold.toIntOrNull() ?: gameType.ramschDurchmarschThreshold).coerceAtLeast(0),
                         ramschJungfrauEnabled = ramschJungfrauEnabled,
                         ramschJungfrauStacks = ramschJungfrauStacks,
                     ))
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && validNumbers,
             ) { Text("Speichern") }
         },
         dismissButton = {
@@ -818,24 +824,27 @@ private fun AddGameTypeDialog(
             }
         },
         confirmButton = {
+            val validNumbers = (baseValue.toIntOrNull()?.let { it >= 0 } == true) &&
+                (minLaufende.toIntOrNull()?.let { it >= 0 } == true) &&
+                (ramschContraBonusPts.toIntOrNull()?.let { it >= 0 } ?: true)
             Button(
                 onClick = {
                     onConfirm(GameType(
                         configId = configId,
-                        name = name,
+                        name = name.trim(),
                         category = category,
-                        baseValuePts = baseValue.toIntOrNull() ?: 50,
-                        minLaufende = minLaufende.toIntOrNull() ?: 3,
+                        baseValuePts = (baseValue.toIntOrNull() ?: 50).coerceAtLeast(0),
+                        minLaufende = (minLaufende.toIntOrNull() ?: 3).coerceAtLeast(0),
                         isEnabled = true,
                         sortOrder = sortOrder.toIntOrNull() ?: 99,
                         ramschContraType = ramschContraType,
-                        ramschContraBonusPts = ramschContraBonusPts.toIntOrNull() ?: 0,
-                        ramschDurchmarschThreshold = ramschDurchmarschThreshold.toIntOrNull() ?: 120,
+                        ramschContraBonusPts = (ramschContraBonusPts.toIntOrNull() ?: 0).coerceAtLeast(0),
+                        ramschDurchmarschThreshold = (ramschDurchmarschThreshold.toIntOrNull() ?: 120).coerceAtLeast(0),
                         ramschJungfrauEnabled = ramschJungfrauEnabled,
                         ramschJungfrauStacks = ramschJungfrauStacks,
                     ))
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && validNumbers,
             ) { Text("Hinzufügen") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },

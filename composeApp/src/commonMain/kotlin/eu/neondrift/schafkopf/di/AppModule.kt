@@ -46,7 +46,7 @@ val appModule = module {
             }
         }
     }
-    single { SessionImportService(get(), get(), get(), get()) }
+    single { SessionImportService(get(), get(), get(), get(), get()) }
 
     viewModel { SessionListViewModel(get(), get()) }
     viewModel { params -> SessionDetailViewModel(params.get(), get(), get(), get(), get()) }

@@ -27,21 +27,18 @@ class SessionListViewModel(
     private val playerRepository: PlayerRepository,
 ) : ViewModel() {
 
-    val state = sessionRepository.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-        .let { sessionsFlow ->
-            combine(sessionsFlow) { sessions ->
-                val summaries = sessions[0].map { session ->
-                    val players = sessionRepository.getActivePlayers(session.id)
-                    SessionSummary(session, players)
-                }
-                SessionListState(
-                    activeSessions = summaries.filter { it.session.status == SessionStatus.ACTIVE },
-                    finishedSessions = summaries.filter { it.session.status == SessionStatus.FINISHED },
-                )
-            }
+    val state = combine(
+        sessionRepository.observeAll(),
+        sessionRepository.observeAllActivePlayersBySession(),
+    ) { sessions, playersBySession ->
+        val summaries = sessions.map { session ->
+            SessionSummary(session, playersBySession[session.id].orEmpty())
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SessionListState())
+        SessionListState(
+            activeSessions = summaries.filter { it.session.status == SessionStatus.ACTIVE },
+            finishedSessions = summaries.filter { it.session.status == SessionStatus.FINISHED },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SessionListState())
 
     fun createSession(
         name: String,
@@ -50,18 +47,12 @@ class SessionListViewModel(
         playerNames: List<String>,
     ) {
         viewModelScope.launch {
-            val sessionId = sessionRepository.create(
+            val players = playerIds.zip(playerNames)
+            sessionRepository.createWithPlayers(
                 name = name,
                 gameConfigId = gameConfigId,
+                players = players,
             )
-            playerIds.forEachIndexed { index, playerId ->
-                sessionRepository.addPlayer(
-                    sessionId = sessionId,
-                    playerId = playerId,
-                    playerName = playerNames[index],
-                    seatOrder = index,
-                )
-            }
         }
     }
 }

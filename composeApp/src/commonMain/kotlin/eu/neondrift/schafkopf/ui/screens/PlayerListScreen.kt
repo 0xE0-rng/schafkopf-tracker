@@ -70,6 +70,7 @@ fun PlayerListScreen(
     var confirmDeleteTarget by remember { mutableStateOf<Player?>(null) }
 
     LaunchedEffect(renameTarget) {
+        canDeleteTarget = false
         val p = renameTarget ?: return@LaunchedEffect
         canDeleteTarget = !viewModel.hasGames(p.id)
     }
@@ -115,6 +116,7 @@ fun PlayerListScreen(
                     player = player,
                     onClick = { onPlayerClick(player.id) },
                     onLongClick = {
+                        canDeleteTarget = false
                         renameDraft = player.name
                         renameTarget = player
                     },

@@ -90,7 +90,8 @@ class SessionDetailViewModel(
 
     fun addPlayer(playerId: Long, playerName: String) {
         viewModelScope.launch {
-            val players = sessionRepository.getActivePlayers(sessionId)
+            val players = sessionRepository.getAllPlayers(sessionId)
+            if (players.any { it.playerId == playerId }) return@launch
             val nextSeat = (players.maxOfOrNull { it.seatOrder } ?: -1) + 1
             sessionRepository.addPlayer(sessionId, playerId, playerName, nextSeat)
         }

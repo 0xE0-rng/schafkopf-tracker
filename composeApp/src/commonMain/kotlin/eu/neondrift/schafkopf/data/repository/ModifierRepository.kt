@@ -15,19 +15,21 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
     }
 
     suspend fun insert(modifier: Modifier): Long = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.insertModifier(
-            config_id = modifier.configId,
-            name = modifier.name,
-            effect_type = modifier.effectType.name,
-            effect_value = modifier.effectValue.toLong(),
-            display_location = modifier.displayLocation.name,
-            is_enabled = if (modifier.isEnabled) 1L else 0L,
-            sort_order = modifier.sortOrder.toLong(),
-            requires_modifier_id = modifier.requiresModifierId,
-            icon = modifier.icon,
-            trigger_result = modifier.triggerResult,
-        )
-        db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        db.transactionWithResult {
+            db.schafkopfQueries.insertModifier(
+                config_id = modifier.configId,
+                name = modifier.name,
+                effect_type = modifier.effectType.name,
+                effect_value = modifier.effectValue.toLong(),
+                display_location = modifier.displayLocation.name,
+                is_enabled = if (modifier.isEnabled) 1L else 0L,
+                sort_order = modifier.sortOrder.toLong(),
+                requires_modifier_id = modifier.requiresModifierId,
+                icon = modifier.icon,
+                trigger_result = modifier.triggerResult,
+            )
+            db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        }
     }
 
     suspend fun update(modifier: Modifier) = withContext(Dispatchers.IO) {
@@ -46,7 +48,10 @@ class ModifierRepository(private val db: SchafkopfDatabase) {
     }
 
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.deleteModifier(id)
+        db.transaction {
+            db.schafkopfQueries.clearModifierRequirement(id)
+            db.schafkopfQueries.deleteModifier(id)
+        }
     }
 
     suspend fun insertRoundModifiers(roundId: Long, modifiers: List<AppliedModifier>) = withContext(Dispatchers.IO) {

@@ -369,8 +369,11 @@ class ScoreCalculatorTest {
     @Test
     fun ramschJungfrau() {
         val input = RoundInput.Ramsch(
-            gameType = ramschType(baseValuePts = 10),
-            config = config.copy(ramschJungfrauEnabled = true, ramschJungfrauStacks = false),
+            gameType = ramschType(baseValuePts = 10).copy(
+                ramschJungfrauEnabled = true,
+                ramschJungfrauStacks = false,
+            ),
+            config = config,
             playerIds = listOf(1L, 2L, 3L, 4L),
             loserId = 2L,
             isDurchmarsch = false,
@@ -383,6 +386,66 @@ class ScoreCalculatorTest {
         assertEquals(-60, calc.payments[2L])
         assertEquals(+20, calc.payments[3L])
         assertEquals(+20, calc.payments[4L])
+    }
+
+    @Test
+    fun ramschGlobalContraReturnsDoubledValuePts() {
+        val input = RoundInput.Ramsch(
+            gameType = ramschType(baseValuePts = 10).copy(
+                ramschContraType = RamschContraType.GLOBAL,
+            ),
+            config = config,
+            playerIds = listOf(1L, 2L, 3L, 4L),
+            loserId = 2L,
+            isDurchmarsch = false,
+            contraPlayerIds = setOf(1L),
+            jungfrauPlayerIds = emptySet(),
+        )
+        val calc = ScoreCalculator.calculate(input)
+        assertEquals(20, calc.valuePts)
+        assertEquals(+20, calc.payments[1L])
+        assertEquals(-60, calc.payments[2L])
+        assertEquals(0, calc.payments.values.sum())
+    }
+
+    @Test
+    fun ramschIgnoresLoserAndSittingOutInJungfrauAndKlopfen() {
+        val input = RoundInput.Ramsch(
+            gameType = ramschType(baseValuePts = 10).copy(
+                ramschJungfrauEnabled = true,
+                ramschJungfrauStacks = true,
+            ),
+            config = config,
+            playerIds = listOf(1L, 2L, 3L, 4L),
+            loserId = 2L,
+            isDurchmarsch = false,
+            contraPlayerIds = emptySet(),
+            // Loser (2L) and sitting-out player (5L) must not multiply the stake
+            jungfrauPlayerIds = setOf(2L, 5L),
+            klopfenPlayerIds = setOf(5L),
+        )
+        val calc = ScoreCalculator.calculate(input)
+        assertEquals(10, calc.valuePts)
+        assertEquals(-30, calc.payments[2L])
+        assertEquals(0, calc.payments.values.sum())
+    }
+
+    @Test
+    fun sauspielRejectsNonFourPlayerRoundToPreserveZeroSum() {
+        val ex = runCatching {
+            ScoreCalculator.calculate(
+                RoundInput.Normal(
+                    gameType = sauspielType(baseValuePts = 10),
+                    config = config,
+                    declarerId = 1L,
+                    partnerId = 2L,
+                    playerIds = listOf(1L, 2L, 3L, 4L, 5L),
+                    result = RoundResult.WIN,
+                    laufende = 0,
+                )
+            )
+        }.exceptionOrNull()
+        assertEquals(IllegalArgumentException::class, ex?.let { it::class })
     }
 
     @Test

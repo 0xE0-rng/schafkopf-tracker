@@ -29,6 +29,10 @@ object CsvImporter {
         if (header.size < 8) return null
 
         val playerNames = header.drop(7)
+        if (playerNames.isEmpty() || playerNames.any { it.isBlank() }) return null
+        // Reject duplicate or case-colliding player columns (would collide on COLLATE NOCASE lookup)
+        if (playerNames.map { it.lowercase() }.distinct().size != playerNames.size) return null
+
         val rounds = mutableListOf<ParsedRound>()
 
         for (line in lines.drop(1)) {
@@ -43,15 +47,24 @@ object CsvImporter {
             val valuePts = cols[6].toIntOrNull() ?: continue
             val result = runCatching { RoundResult.valueOf(resultStr) }.getOrNull() ?: continue
 
-            val payments = playerNames.mapIndexed { i, name ->
-                val raw = cols.getOrElse(7 + i) { "0" }.replace("+", "")
-                name to (raw.toIntOrNull() ?: 0)
-            }.toMap()
+            val payments = mutableMapOf<String, Int>()
+            var invalidPayment = false
+            for (i in playerNames.indices) {
+                val raw = cols.getOrElse(7 + i) { "" }.trim()
+                if (raw.isEmpty()) continue // Non-participating player (sat out / inactive)
+                val parsedAmount = raw.removePrefix("+").toIntOrNull()
+                if (parsedAmount == null) {
+                    invalidPayment = true
+                    break
+                }
+                payments[playerNames[i]] = parsedAmount
+            }
+            if (invalidPayment || payments.isEmpty() || payments.values.sum() != 0) continue
 
             rounds.add(ParsedRound(gameTypeName, declarerName, partnerName, result, valuePts, payments, date))
         }
 
-        if (playerNames.isEmpty() || rounds.isEmpty()) return null
+        if (rounds.isEmpty()) return null
         return ParsedSession(playerNames, rounds)
     }
 
@@ -69,8 +82,14 @@ object CsvImporter {
         val result = mutableListOf<String>()
         var inQuotes = false
         val current = StringBuilder()
-        for (c in line) {
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
             when {
+                c == '"' && inQuotes && i + 1 < line.length && line[i + 1] == '"' -> {
+                    current.append('"')
+                    i++
+                }
                 c == '"' -> inQuotes = !inQuotes
                 c == ',' && !inQuotes -> {
                     result.add(current.toString().trim())
@@ -78,6 +97,7 @@ object CsvImporter {
                 }
                 else -> current.append(c)
             }
+            i++
         }
         result.add(current.toString().trim())
         return result

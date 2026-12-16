@@ -12,10 +12,29 @@ data class YamlParseResult(
     val config: GameConfig,
     val gameTypes: List<GameType>,
     val modifiers: List<Modifier>,
+    val modifierRequirements: Map<String, String> = emptyMap(),
 )
 
 fun parseRulesetYaml(yaml: String, configId: Long): YamlParseResult? =
     runCatching { doParse(yaml, configId) }.getOrNull()
+
+private fun stripCommentAndQuotes(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    if ((trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length >= 2) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+    ) {
+        return trimmed.substring(1, trimmed.length - 1)
+    }
+    val hashIdx = trimmed.indexOf(" #")
+    return if (hashIdx >= 0) trimmed.substring(0, hashIdx).trim() else trimmed
+}
+
+private fun parseStrictBool(value: String): Boolean? = when (value.lowercase()) {
+    "true" -> true
+    "false" -> false
+    else -> null
+}
 
 private fun doParse(yaml: String, configId: Long): YamlParseResult? {
     val lines = yaml.lines()
@@ -31,6 +50,7 @@ private fun doParse(yaml: String, configId: Long): YamlParseResult? {
 
     val gameTypes = mutableListOf<GameType>()
     val modifiers = mutableListOf<Modifier>()
+    val modifierRequirements = mutableMapOf<String, String>()
 
     var gtName = ""; var gtCategory = GameCategory.SAUSPIEL; var gtBaseValue = 0
     var gtMinLaufende = 0; var gtIsSie = false; var gtEnabled = true; var gtSortOrder = 0
@@ -38,7 +58,7 @@ private fun doParse(yaml: String, configId: Long): YamlParseResult? {
     var gtRamschDurchmarschThreshold = 120; var gtRamschJungfrauEnabled = false; var gtRamschJungfrauStacks = false
     var mName = ""; var mIcon = ""; var mEffectType = ModifierEffectType.MULTIPLY
     var mEffectValue = 2; var mDisplay = ModifierDisplayLocation.ALWAYS
-    var mEnabled = true; var mTrigger = ""; var mSortOrder = 0
+    var mEnabled = true; var mTrigger = ""; var mRequires = ""; var mSortOrder = 0
 
     var section = "TOP"
     var inModifierItem = false
@@ -54,11 +74,14 @@ private fun doParse(yaml: String, configId: Long): YamlParseResult? {
                     triggerResult = mTrigger, sortOrder = mSortOrder,
                 )
             )
+            if (mRequires.isNotBlank()) {
+                modifierRequirements[mName] = mRequires
+            }
             mSortOrder++
         }
         mName = ""; mIcon = ""; mEffectType = ModifierEffectType.MULTIPLY
         mEffectValue = 2; mDisplay = ModifierDisplayLocation.ALWAYS
-        mEnabled = true; mTrigger = ""
+        mEnabled = true; mTrigger = ""; mRequires = ""
         inModifierItem = false
     }
 
@@ -85,76 +108,105 @@ private fun doParse(yaml: String, configId: Long): YamlParseResult? {
         inGameTypeItem = false
     }
 
-    fun parseEffect(value: String) {
+    fun parseEffect(value: String): Boolean {
         val lower = value.lowercase().trim()
-        val numStr = lower.substringAfter("(").trimEnd(')')
-        mEffectValue = numStr.toIntOrNull() ?: 2
-        mEffectType = when {
-            lower.startsWith("multiply") -> ModifierEffectType.MULTIPLY
-            lower.startsWith("add_laufende") -> ModifierEffectType.ADD_LAUFENDE
-            else -> ModifierEffectType.ADD_FLAT
+        val openIdx = lower.indexOf('(')
+        val closeIdx = lower.lastIndexOf(')')
+        if (openIdx <= 0 || closeIdx != lower.length - 1) return false
+        val fn = lower.substring(0, openIdx).trim()
+        val num = lower.substring(openIdx + 1, closeIdx).trim().toIntOrNull() ?: return false
+        when (fn) {
+            "multiply" -> {
+                if (num < 1) return false
+                mEffectType = ModifierEffectType.MULTIPLY
+                mEffectValue = num
+            }
+            "add_laufende" -> {
+                if (num < 0) return false
+                mEffectType = ModifierEffectType.ADD_LAUFENDE
+                mEffectValue = num
+            }
+            "add_flat" -> {
+                if (num < 0) return false
+                mEffectType = ModifierEffectType.ADD_FLAT
+                mEffectValue = num
+            }
+            else -> return false
         }
+        return true
     }
 
     for (rawLine in lines) {
         val trimmed = rawLine.trimStart()
-        if (trimmed.isEmpty()) continue
+        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
 
         val indent = rawLine.length - trimmed.length
         val colonIdx = trimmed.indexOf(':')
-        if (colonIdx < 0) continue
+        if (colonIdx < 0) return null
 
         val key = trimmed.substring(0, colonIdx).trim()
-        val value = trimmed.substring(colonIdx + 1).trim()
+        val value = stripCommentAndQuotes(trimmed.substring(colonIdx + 1))
 
         when {
             indent == 0 -> when (key) {
                 "name" -> { section = "TOP"; name = value }
-                "laufende_unit_pts" -> laufendeUnitPts = value.toIntOrNull() ?: 10
+                "laufende_unit_pts" -> laufendeUnitPts = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
                 "ramsch" -> section = "RAMSCH"
                 "modifiers" -> { commitModifier(); commitGameType(); section = "MODIFIERS" }
                 "game_types" -> { commitModifier(); commitGameType(); section = "GAME_TYPES" }
+                else -> return null
             }
             indent == 2 && section == "RAMSCH" -> when (key) {
-                "enabled" -> ramschEnabled = value == "true"
+                "enabled" -> ramschEnabled = parseStrictBool(value) ?: return null
                 "contra_type" -> ramschContraType =
-                    runCatching { RamschContraType.valueOf(value) }.getOrDefault(RamschContraType.NONE)
-                "contra_bonus_pts" -> ramschContraBonusPts = value.toIntOrNull() ?: 0
-                "durchmarsch_threshold" -> ramschDurchmarschThreshold = value.toIntOrNull() ?: 120
-                "jungfrau_enabled" -> ramschJungfrauEnabled = value == "true"
-                "jungfrau_stacks" -> ramschJungfrauStacks = value == "true"
+                    runCatching { RamschContraType.valueOf(value) }.getOrNull() ?: return null
+                "contra_bonus_pts" -> ramschContraBonusPts = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "durchmarsch_threshold" -> ramschDurchmarschThreshold = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "jungfrau_enabled" -> ramschJungfrauEnabled = parseStrictBool(value) ?: return null
+                "jungfrau_stacks" -> ramschJungfrauStacks = parseStrictBool(value) ?: return null
+                else -> return null
             }
             indent == 2 && section == "MODIFIERS" -> if (key == "- name") {
                 commitModifier()
+                if (value.isBlank()) return null
                 mName = value
                 inModifierItem = true
-            }
-            indent == 4 && section == "MODIFIERS" -> when (key) {
+            } else return null
+            indent == 4 && section == "MODIFIERS" && inModifierItem -> when (key) {
                 "icon" -> mIcon = value
-                "effect" -> parseEffect(value)
-                "display" -> mDisplay = if (value.lowercase() == "overflow")
-                    ModifierDisplayLocation.OVERFLOW else ModifierDisplayLocation.ALWAYS
+                "effect" -> if (!parseEffect(value)) return null
+                "display" -> mDisplay = when (value.lowercase()) {
+                    "overflow" -> ModifierDisplayLocation.OVERFLOW
+                    "always" -> ModifierDisplayLocation.ALWAYS
+                    else -> return null
+                }
                 "trigger" -> mTrigger = value
-                "enabled" -> mEnabled = value == "true"
+                "requires" -> mRequires = value
+                "enabled" -> mEnabled = parseStrictBool(value) ?: return null
+                else -> return null
             }
             indent == 2 && section == "GAME_TYPES" -> if (key == "- name") {
                 commitGameType()
+                if (value.isBlank()) return null
                 gtName = value
                 inGameTypeItem = true
-            }
-            indent == 4 && section == "GAME_TYPES" -> when (key) {
+            } else return null
+            indent == 4 && section == "GAME_TYPES" && inGameTypeItem -> when (key) {
                 "category" -> gtCategory =
-                    runCatching { GameCategory.valueOf(value) }.getOrDefault(GameCategory.CUSTOM)
-                "base_value_pts" -> gtBaseValue = value.toIntOrNull() ?: 0
-                "min_laufende" -> gtMinLaufende = value.toIntOrNull() ?: 0
-                "sie" -> gtIsSie = value == "true"
-                "enabled" -> gtEnabled = value == "true"
-                "ramsch_contra_type" -> gtRamschContraType = runCatching { RamschContraType.valueOf(value) }.getOrDefault(RamschContraType.NONE)
-                "ramsch_contra_bonus_pts" -> gtRamschContraBonusPts = value.toIntOrNull() ?: 0
-                "ramsch_durchmarsch_threshold" -> gtRamschDurchmarschThreshold = value.toIntOrNull() ?: 120
-                "ramsch_jungfrau_enabled" -> gtRamschJungfrauEnabled = value == "true"
-                "ramsch_jungfrau_stacks" -> gtRamschJungfrauStacks = value == "true"
+                    runCatching { GameCategory.valueOf(value) }.getOrNull() ?: return null
+                "base_value_pts" -> gtBaseValue = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "min_laufende" -> gtMinLaufende = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "sie" -> gtIsSie = parseStrictBool(value) ?: return null
+                "enabled" -> gtEnabled = parseStrictBool(value) ?: return null
+                "ramsch_contra_type" -> gtRamschContraType =
+                    runCatching { RamschContraType.valueOf(value) }.getOrNull() ?: return null
+                "ramsch_contra_bonus_pts" -> gtRamschContraBonusPts = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "ramsch_durchmarsch_threshold" -> gtRamschDurchmarschThreshold = value.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                "ramsch_jungfrau_enabled" -> gtRamschJungfrauEnabled = parseStrictBool(value) ?: return null
+                "ramsch_jungfrau_stacks" -> gtRamschJungfrauStacks = parseStrictBool(value) ?: return null
+                else -> return null
             }
+            else -> return null
         }
     }
 
@@ -175,5 +227,10 @@ private fun doParse(yaml: String, configId: Long): YamlParseResult? {
         ramschJungfrauStacks = ramschJungfrauStacks,
     )
 
-    return YamlParseResult(config = config, gameTypes = gameTypes, modifiers = modifiers)
+    return YamlParseResult(
+        config = config,
+        gameTypes = gameTypes,
+        modifiers = modifiers,
+        modifierRequirements = modifierRequirements,
+    )
 }

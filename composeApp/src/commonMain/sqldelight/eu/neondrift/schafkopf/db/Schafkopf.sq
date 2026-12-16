@@ -154,6 +154,13 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value   TEXT NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_player_unique ON session_player(session_id, player_id);
+CREATE INDEX IF NOT EXISTS idx_session_player_player ON session_player(player_id);
+CREATE INDEX IF NOT EXISTS idx_round_session_played ON round(session_id, played_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_round_payment_player ON round_payment(player_id);
+CREATE INDEX IF NOT EXISTS idx_game_type_config ON game_type(config_id);
+CREATE INDEX IF NOT EXISTS idx_modifier_config ON modifier(config_id);
+
 -- =====================
 -- Player queries
 -- =====================
@@ -189,6 +196,9 @@ UPDATE player SET total_balance_pts = total_balance_pts + ? WHERE id = ?;
 
 updatePlayerName:
 UPDATE player SET name = ? WHERE id = ?;
+
+updateSessionPlayerName:
+UPDATE session_player SET player_name = ? WHERE player_id = ?;
 
 -- =====================
 -- GameConfig queries
@@ -229,6 +239,9 @@ WHERE id = ?;
 
 deleteConfig:
 DELETE FROM game_config WHERE id = ?;
+
+countSessionsByConfig:
+SELECT COUNT(*) FROM session WHERE game_config_id = ?;
 
 configCount:
 SELECT COUNT(*) FROM game_config;
@@ -273,6 +286,9 @@ WHERE id = ?;
 deleteGameType:
 DELETE FROM game_type WHERE id = ?;
 
+countRoundsByGameType:
+SELECT COUNT(*) FROM round WHERE game_type_id = ?;
+
 updateGameTypeOrder:
 UPDATE game_type SET sort_order = ? WHERE id = ?;
 
@@ -302,6 +318,12 @@ WHERE id = ?;
 
 deleteModifier:
 DELETE FROM modifier WHERE id = ?;
+
+clearModifierRequirement:
+UPDATE modifier SET requires_modifier_id = NULL WHERE requires_modifier_id = ?;
+
+clearModifierRequirementsByConfig:
+UPDATE modifier SET requires_modifier_id = NULL WHERE config_id = ?;
 
 -- =====================
 -- Session queries
@@ -345,6 +367,9 @@ SELECT * FROM session_player WHERE session_id = ? AND left_at IS NULL ORDER BY s
 selectAllSessionPlayers:
 SELECT * FROM session_player WHERE session_id = ? ORDER BY seat_order, joined_at;
 
+selectAllActiveSessionPlayers:
+SELECT * FROM session_player WHERE left_at IS NULL ORDER BY session_id, seat_order, joined_at;
+
 addPlayerToSession:
 INSERT INTO session_player (session_id, player_id, player_name, seat_order, joined_at, balance_pts)
 VALUES (?, ?, ?, ?, ?, 0);
@@ -366,7 +391,7 @@ UPDATE session_player SET balance_pts = balance_pts + ? WHERE session_id = ? AND
 -- =====================
 
 selectRoundsBySession:
-SELECT * FROM round WHERE session_id = ? ORDER BY played_at DESC;
+SELECT * FROM round WHERE session_id = ? ORDER BY played_at DESC, id DESC;
 
 selectRoundById:
 SELECT * FROM round WHERE id = ?;
@@ -494,3 +519,6 @@ DELETE FROM app_settings WHERE key = ?;
 
 insertAppSetting:
 INSERT INTO app_settings (key, value) VALUES (?, ?);
+
+upsertAppSetting:
+INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?);

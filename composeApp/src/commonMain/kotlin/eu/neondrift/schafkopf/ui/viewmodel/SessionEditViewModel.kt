@@ -31,6 +31,11 @@ class SessionEditViewModel(
     val state = _state.asStateFlow()
 
     init {
+        reload()
+    }
+
+    fun reload() {
+        _state.update { it.copy(isDismissed = false) }
         viewModelScope.launch {
             val session = sessionRepository.getById(sessionId) ?: return@launch
             val sessionPlayers = sessionRepository.getAllPlayers(sessionId)
@@ -41,6 +46,7 @@ class SessionEditViewModel(
                     sessionPlayers = sessionPlayers,
                     allPlayers = allPlayers,
                     sessionName = session.name,
+                    isDismissed = false,
                 )
             }
         }
@@ -89,7 +95,8 @@ class SessionEditViewModel(
 
     fun addPlayer(playerId: Long, playerName: String) {
         viewModelScope.launch {
-            val players = sessionRepository.getActivePlayers(sessionId)
+            val players = sessionRepository.getAllPlayers(sessionId)
+            if (players.any { it.playerId == playerId }) return@launch
             val nextSeat = (players.maxOfOrNull { it.seatOrder } ?: -1) + 1
             sessionRepository.addPlayer(sessionId, playerId, playerName, nextSeat)
             val sessionPlayers = sessionRepository.getAllPlayers(sessionId)

@@ -62,6 +62,7 @@ fun RulesetListScreen(
         .collectAsState(emptyList())
 
     var deleteCandidate by remember { mutableStateOf<GameConfig?>(null) }
+    var deleteBlockedName by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -79,24 +80,7 @@ fun RulesetListScreen(
                 onClick = {
                     scope.launch {
                         val defaultConfig = rulesetRepository.getDefault()
-                        val newConfig = (defaultConfig ?: DefaultRuleset.config).copy(
-                            id = 0,
-                            name = "Neuer Regelsatz",
-                            isDefault = false,
-                        )
-                        val newId = rulesetRepository.insert(newConfig)
-                        val sourceId = defaultConfig?.id
-                        if (sourceId != null) {
-                            rulesetRepository.getGameTypes(sourceId).forEach { gt ->
-                                rulesetRepository.insertGameType(gt.copy(id = 0, configId = newId))
-                            }
-                            modifierRepository.getByConfig(sourceId).forEach { m ->
-                                modifierRepository.insert(m.copy(id = 0, configId = newId))
-                            }
-                        } else {
-                            DefaultRuleset.gameTypes(newId).forEach { rulesetRepository.insertGameType(it) }
-                            DefaultRuleset.modifiers(newId).forEach { modifierRepository.insert(it) }
-                        }
+                        val newId = rulesetRepository.cloneRuleset(defaultConfig, "Neuer Regelsatz")
                         onRulesetClick(newId)
                     }
                 },
@@ -154,12 +138,28 @@ fun RulesetListScreen(
             text = { Text("\"${config.name}\" wird gelöscht.") },
             confirmButton = {
                 Button(onClick = {
-                    scope.launch { rulesetRepository.delete(config.id) }
+                    scope.launch {
+                        val deleted = rulesetRepository.delete(config.id)
+                        if (!deleted) {
+                            deleteBlockedName = config.name
+                        }
+                    }
                     deleteCandidate = null
                 }) { Text("Löschen") }
             },
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) { Text("Abbrechen") }
+            },
+        )
+    }
+
+    deleteBlockedName?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleteBlockedName = null },
+            title = { Text("Löschen nicht möglich") },
+            text = { Text("\"$name\" wird von mindestens einer Session verwendet und kann nicht gelöscht werden.") },
+            confirmButton = {
+                TextButton(onClick = { deleteBlockedName = null }) { Text("OK") }
             },
         )
     }

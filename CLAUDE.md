@@ -41,7 +41,7 @@
 - `rememberCsvPickerLauncher()` — Android: `ActivityResultContracts.GetContent` with `text/*`; iOS/wasmJs: no-op
 - `rememberDeviceSyncFactory()` — Android: WebRTC via `stream-webrtc-android`; iOS/wasmJs: returns null (SyncScreen shows "nicht verfügbar")
 - Clipboard: use `LocalClipboardManager.current` from Compose (works cross-platform, no expect/actual needed)
-- ADB from WSL2: `adb -H 127.0.0.1 -P 5037`
+- ADB from WSL2: `adb -H 127.0.0.1 -P 5037` (or set `$ADB` to your local `platform-tools/adb`)
 
 ## Score Calculation
 - All scoring in `domain/ScoreCalculator.kt`

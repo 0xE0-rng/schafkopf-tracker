@@ -38,14 +38,47 @@ class SessionRepository(private val db: SchafkopfDatabase) {
         pointValueDenominator: Int = 1,
         startedAt: Instant = Clock.System.now(),
     ): Long = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.insertSession(
-            name = name,
-            game_config_id = gameConfigId,
-            point_value_numerator = pointValueNumerator.toLong(),
-            point_value_denominator = pointValueDenominator.toLong(),
-            started_at = startedAt.toEpochMilliseconds(),
-        )
-        db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        db.transactionWithResult {
+            db.schafkopfQueries.insertSession(
+                name = name,
+                game_config_id = gameConfigId,
+                point_value_numerator = pointValueNumerator.toLong(),
+                point_value_denominator = pointValueDenominator.toLong(),
+                started_at = startedAt.toEpochMilliseconds(),
+            )
+            db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        }
+    }
+
+    suspend fun createWithPlayers(
+        name: String,
+        gameConfigId: Long,
+        players: List<Pair<Long, String>>,
+        pointValueNumerator: Int = 1,
+        pointValueDenominator: Int = 1,
+        startedAt: Instant = Clock.System.now(),
+    ): Long = withContext(Dispatchers.IO) {
+        val now = startedAt.toEpochMilliseconds()
+        db.transactionWithResult {
+            db.schafkopfQueries.insertSession(
+                name = name,
+                game_config_id = gameConfigId,
+                point_value_numerator = pointValueNumerator.toLong(),
+                point_value_denominator = pointValueDenominator.toLong(),
+                started_at = now,
+            )
+            val sessionId = db.schafkopfQueries.lastInsertRowId().executeAsOne()
+            players.distinctBy { it.first }.forEachIndexed { index, (playerId, playerName) ->
+                db.schafkopfQueries.addPlayerToSession(
+                    session_id = sessionId,
+                    player_id = playerId,
+                    player_name = playerName,
+                    seat_order = index.toLong(),
+                    joined_at = now,
+                )
+            }
+            sessionId
+        }
     }
 
     suspend fun finish(sessionId: Long, endedAt: Instant = Clock.System.now()) = withContext(Dispatchers.IO) {
@@ -76,19 +109,32 @@ class SessionRepository(private val db: SchafkopfDatabase) {
             .mapToList(Dispatchers.IO)
             .map { rows -> rows.map { it.toSessionPlayer() } }
 
+    fun observeAllActivePlayersBySession(): Flow<Map<Long, List<SessionPlayer>>> =
+        db.schafkopfQueries.selectAllActiveSessionPlayers()
+            .asFlow()
+            .mapToList(Dispatchers.IO)
+            .map { rows -> rows.map { it.toSessionPlayer() }.groupBy { it.sessionId } }
+
     suspend fun addPlayer(
         sessionId: Long,
         playerId: Long,
         playerName: String,
         seatOrder: Int,
     ) = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.addPlayerToSession(
-            session_id = sessionId,
-            player_id = playerId,
-            player_name = playerName,
-            seat_order = seatOrder.toLong(),
-            joined_at = Clock.System.now().toEpochMilliseconds(),
-        )
+        db.transaction {
+            val existing = db.schafkopfQueries.selectAllSessionPlayers(sessionId)
+                .executeAsList()
+                .any { it.player_id == playerId }
+            if (!existing) {
+                db.schafkopfQueries.addPlayerToSession(
+                    session_id = sessionId,
+                    player_id = playerId,
+                    player_name = playerName,
+                    seat_order = seatOrder.toLong(),
+                    joined_at = Clock.System.now().toEpochMilliseconds(),
+                )
+            }
+        }
     }
 
     suspend fun removePlayer(sessionId: Long, playerId: Long) = withContext(Dispatchers.IO) {

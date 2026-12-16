@@ -69,8 +69,9 @@ object ScoreCalculator {
     }
 
     private fun calculateNormal(input: RoundInput.Normal): RoundCalculation {
-        val config = input.config
         val gameType = input.gameType
+        val playerIds = input.playerIds.distinct()
+        require(input.declarerId in playerIds) { "Declarer must be among playing players" }
 
         var value = gameType.baseValuePts
 
@@ -92,8 +93,13 @@ object ScoreCalculator {
 
         when (gameType.category) {
             GameCategory.SAUSPIEL -> {
-                val declarers = listOfNotNull(input.declarerId, input.partnerId)
-                val defenders = input.playerIds.filter { it !in declarers }
+                require(playerIds.size == 4) { "Sauspiel requires exactly 4 playing players, got ${playerIds.size}" }
+                val partnerId = requireNotNull(input.partnerId) { "Sauspiel requires a partner" }
+                require(partnerId in playerIds && partnerId != input.declarerId) {
+                    "Sauspiel partner must be a distinct playing player"
+                }
+                val declarers = listOf(input.declarerId, partnerId)
+                val defenders = playerIds.filter { it !in declarers }
                 for (d in declarers) {
                     payments[d] = if (isWin) value else -value
                 }
@@ -102,7 +108,7 @@ object ScoreCalculator {
                 }
             }
             GameCategory.WENZ, GameCategory.GEIER, GameCategory.SOLO, GameCategory.CUSTOM -> {
-                val opponents = input.playerIds.filter { it != input.declarerId }
+                val opponents = playerIds.filter { it != input.declarerId }
                 if (isWin) {
                     payments[input.declarerId] = value * opponents.size
                     for (opp in opponents) payments[opp] = -value
@@ -118,24 +124,38 @@ object ScoreCalculator {
     }
 
     private fun calculateRamsch(input: RoundInput.Ramsch): RoundCalculation {
-        val config = input.config
         val gameType = input.gameType
+        val playerIds = input.playerIds.distinct()
+        val playerSet = playerIds.toSet()
+        require(input.loserId in playerSet) { "Ramsch loser/winner must be among playing players" }
+
+        val validKlopfen = input.klopfenPlayerIds.intersect(playerSet)
+        val validContra = input.contraPlayerIds.intersect(playerSet)
+        val validJungfrau = if (input.isDurchmarsch) {
+            emptySet()
+        } else {
+            input.jungfrauPlayerIds.intersect(playerSet) - input.loserId
+        }
+
         var value = gameType.baseValuePts
 
         // Each player who knocked doubles the stake
-        if (input.klopfenPlayerIds.isNotEmpty()) {
-            value = value shl input.klopfenPlayerIds.size
+        if (validKlopfen.isNotEmpty()) {
+            value = value shl validKlopfen.size
         }
 
-        val others = input.playerIds.filter { it != input.loserId }
+        val others = playerIds.filter { it != input.loserId }
 
-        if (config.ramschJungfrauEnabled && input.jungfrauPlayerIds.isNotEmpty()) {
-            if (config.ramschJungfrauStacks) {
-                val n = input.jungfrauPlayerIds.size
-                value *= (1 shl n)
+        if (gameType.ramschJungfrauEnabled && validJungfrau.isNotEmpty()) {
+            if (gameType.ramschJungfrauStacks) {
+                value *= (1 shl validJungfrau.size)
             } else {
                 value *= 2
             }
+        }
+
+        if (gameType.ramschContraType == RamschContraType.GLOBAL && validContra.isNotEmpty()) {
+            repeat(validContra.size) { value *= 2 }
         }
 
         val payments = mutableMapOf<Long, Int>()
@@ -144,26 +164,17 @@ object ScoreCalculator {
             val winner = input.loserId
             var winnerTotal = 0
 
-            when (config.ramschContraType) {
-                RamschContraType.NONE -> {
+            when (gameType.ramschContraType) {
+                RamschContraType.NONE, RamschContraType.GLOBAL -> {
                     for (other in others) {
                         payments[other] = (payments[other] ?: 0) - value
                         winnerTotal += value
                     }
                 }
-                RamschContraType.GLOBAL -> {
-                    var globalValue = value
-                    val contraCount = input.contraPlayerIds.size
-                    repeat(contraCount) { globalValue *= 2 }
-                    for (other in others) {
-                        payments[other] = (payments[other] ?: 0) - globalValue
-                        winnerTotal += globalValue
-                    }
-                }
                 RamschContraType.PERSONAL -> {
-                    val winnerContraBonus = if (winner in input.contraPlayerIds) config.ramschContraBonusPts else 0
+                    val winnerContraBonus = if (winner in validContra) gameType.ramschContraBonusPts else 0
                     for (other in others) {
-                        val otherContraBonus = if (other in input.contraPlayerIds) config.ramschContraBonusPts else 0
+                        val otherContraBonus = if (other in validContra) gameType.ramschContraBonusPts else 0
                         val payment = value + winnerContraBonus + otherContraBonus
                         payments[other] = (payments[other] ?: 0) - payment
                         winnerTotal += payment
@@ -172,8 +183,8 @@ object ScoreCalculator {
             }
             payments[winner] = winnerTotal
         } else {
-            when (config.ramschContraType) {
-                RamschContraType.NONE -> {
+            when (gameType.ramschContraType) {
+                RamschContraType.NONE, RamschContraType.GLOBAL -> {
                     var loserTotal = 0
                     for (other in others) {
                         payments[other] = (payments[other] ?: 0) + value
@@ -181,22 +192,11 @@ object ScoreCalculator {
                     }
                     payments[input.loserId] = -loserTotal
                 }
-                RamschContraType.GLOBAL -> {
-                    var globalValue = value
-                    val contraCount = input.contraPlayerIds.size
-                    repeat(contraCount) { globalValue *= 2 }
-                    var loserTotal = 0
-                    for (other in others) {
-                        payments[other] = (payments[other] ?: 0) + globalValue
-                        loserTotal += globalValue
-                    }
-                    payments[input.loserId] = -loserTotal
-                }
                 RamschContraType.PERSONAL -> {
-                    val loserContraBonus = if (input.loserId in input.contraPlayerIds) config.ramschContraBonusPts else 0
+                    val loserContraBonus = if (input.loserId in validContra) gameType.ramschContraBonusPts else 0
                     var loserPays = 0
                     for (other in others) {
-                        val winnerContraBonus = if (other in input.contraPlayerIds) config.ramschContraBonusPts else 0
+                        val winnerContraBonus = if (other in validContra) gameType.ramschContraBonusPts else 0
                         val payment = value + loserContraBonus + winnerContraBonus
                         payments[other] = (payments[other] ?: 0) + payment
                         loserPays += payment

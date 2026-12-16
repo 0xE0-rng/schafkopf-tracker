@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 data class SettingsState(
     val displayInCents: Boolean = false,
     val pendingImport: CsvImporter.ParsedSession? = null,
+    val isImporting: Boolean = false,
     val importError: String? = null,
     val importSuccess: Boolean = false,
 )
@@ -62,17 +63,20 @@ class SettingsViewModel(
     }
 
     fun confirmImport(sessionName: String) {
-        val parsed = _state.value.pendingImport ?: return
+        val s = _state.value
+        if (s.isImporting) return
+        val parsed = s.pendingImport ?: return
+        _state.update { it.copy(isImporting = true) }
         viewModelScope.launch {
             try {
                 val sessionId = importService.import(parsed, sessionName)
                 if (sessionId == null) {
-                    _state.update { it.copy(importError = "Kein Regelsatz vorhanden.") }
+                    _state.update { it.copy(isImporting = false, importError = "Kein Regelsatz vorhanden.") }
                     return@launch
                 }
-                _state.update { it.copy(pendingImport = null, importSuccess = true) }
+                _state.update { it.copy(isImporting = false, pendingImport = null, importSuccess = true) }
             } catch (e: Exception) {
-                _state.update { it.copy(importError = "Import fehlgeschlagen: ${e.message}") }
+                _state.update { it.copy(isImporting = false, importError = "Import fehlgeschlagen: ${e.message}") }
             }
         }
     }

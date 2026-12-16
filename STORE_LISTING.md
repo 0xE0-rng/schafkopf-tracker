@@ -39,14 +39,15 @@ Ob gemütliche Hausrunde oder regelmäßige Schafkopf-Abende: Schreiber hält al
 - Mehrere Regelsätze gleichzeitig verwalten — ideal für Runden mit unterschiedlichen Regeln
 - Regelsätze exportieren und mit der Runde teilen, damit alle mit denselben Einstellungen spielen
 
-**Teilen & Archivieren**
+**Teilen, Sync & Archivieren**
+- Geräte-Sync per WebRTC direkt zwischen zwei Geräten (QR-Code oder Copy/Paste, kein eigener Server)
 - Sessions als CSV exportieren und mit anderen teilen oder sichern
 - Exportierte Sessions direkt wieder importieren — perfekt zum Wiederherstellen oder Übergeben
 - Regelsätze als YAML exportieren und in eine andere Installation importieren
 
-**Design**
+**Design & Datenschutz**
 - Modernes Material 3 Design, angepasst an Android-Theming
-- Funktioniert komplett offline — keine Anmeldung, keine Cloud
+- Alle Spieldaten bleiben lokal auf dem Gerät — keine Anmeldung, kein Cloud-Backup (Netzwerk wird nur optional für Geräte-Sync per WebRTC/STUN genutzt)
 
 ---
 

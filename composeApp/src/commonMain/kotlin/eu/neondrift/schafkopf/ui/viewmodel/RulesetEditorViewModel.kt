@@ -78,6 +78,7 @@ class RulesetEditorViewModel(
 
     fun saveConfig() {
         val config = _state.value.config ?: return
+        if (config.name.isBlank()) return
         viewModelScope.launch {
             rulesetRepository.update(config)
             _state.update { s -> s.copy(isSaved = true) }
@@ -102,7 +103,14 @@ class RulesetEditorViewModel(
 
     fun deleteGameType(id: Long) {
         viewModelScope.launch {
-            rulesetRepository.deleteGameType(id)
+            val deleted = rulesetRepository.deleteGameType(id)
+            if (!deleted) {
+                // Referenced by historical rounds: disable instead of crashing on FK
+                val existing = _state.value.gameTypes.find { it.id == id }
+                if (existing != null && existing.isEnabled) {
+                    rulesetRepository.updateGameType(existing.copy(isEnabled = false))
+                }
+            }
             val types = rulesetRepository.getGameTypes(configId)
             _state.update { s -> s.copy(gameTypes = types) }
         }
@@ -168,6 +176,7 @@ class RulesetEditorViewModel(
         }
         if (s.modifiers.isNotEmpty()) {
             sb.appendLine("modifiers:")
+            val modById = s.modifiers.associateBy { it.id }
             for (m in s.modifiers) {
                 sb.appendLine("  - name: ${m.name}")
                 if (m.icon.isNotEmpty()) sb.appendLine("    icon: ${m.icon}")
@@ -179,6 +188,8 @@ class RulesetEditorViewModel(
                 sb.appendLine("    effect: $effectStr")
                 if (m.triggerResult.isNotEmpty()) sb.appendLine("    trigger: ${m.triggerResult}")
                 else sb.appendLine("    display: ${m.displayLocation.name.lowercase()}")
+                val reqName = m.requiresModifierId?.let { modById[it]?.name }
+                if (!reqName.isNullOrBlank()) sb.appendLine("    requires: $reqName")
                 sb.appendLine("    enabled: ${m.isEnabled}")
             }
         }
@@ -212,21 +223,22 @@ class RulesetEditorViewModel(
             return
         }
         viewModelScope.launch {
-            rulesetRepository.update(parsed.config)
-            for (existing in modifierRepository.getByConfig(configId)) modifierRepository.delete(existing.id)
-            for (modifier in parsed.modifiers) modifierRepository.insert(modifier)
-            for (existing in rulesetRepository.getGameTypes(configId)) rulesetRepository.deleteGameType(existing.id)
-            for (gameType in parsed.gameTypes) rulesetRepository.insertGameType(gameType)
-            val newModifiers = modifierRepository.getByConfig(configId)
-            val newGameTypes = rulesetRepository.getGameTypes(configId)
-            _state.update { s ->
-                s.copy(
-                    config = parsed.config,
-                    modifiers = newModifiers,
-                    gameTypes = newGameTypes,
-                    yamlError = null,
-                    isSaved = true,
-                )
+            try {
+                val updatedConfig = rulesetRepository.applyYaml(configId, parsed)
+                val newModifiers = modifierRepository.getByConfig(configId)
+                val newGameTypes = rulesetRepository.getGameTypes(configId)
+                _state.update { s ->
+                    s.copy(
+                        config = updatedConfig,
+                        isDefault = updatedConfig.isDefault,
+                        modifiers = newModifiers,
+                        gameTypes = newGameTypes,
+                        yamlError = null,
+                        isSaved = true,
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(yamlError = "Fehler beim Speichern: ${e.message}") }
             }
         }
     }

@@ -1,5 +1,6 @@
 package eu.neondrift.schafkopf.platform
 
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,7 +16,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 actual fun rememberQrScanner(onResult: (String) -> Unit): (() -> Unit)? {
     val context = LocalContext.current
     val currentOnResult by rememberUpdatedState(onResult)
-    return remember {
+    return remember(context) {
         {
             val options = GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
@@ -24,6 +25,13 @@ actual fun rememberQrScanner(onResult: (String) -> Unit): (() -> Unit)? {
                 .startScan()
                 .addOnSuccessListener { barcode ->
                     barcode.rawValue?.let { currentOnResult(it) }
+                }
+                .addOnFailureListener {
+                    Toast.makeText(
+                        context,
+                        "QR-Scanner nicht verfügbar — bitte Code per Copy/Paste einfügen.",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
         }
     }

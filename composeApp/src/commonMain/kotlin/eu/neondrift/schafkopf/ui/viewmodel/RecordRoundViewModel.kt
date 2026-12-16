@@ -48,6 +48,7 @@ data class RecordRoundState(
     val appliedModifierIds: Set<Long> = emptySet(),
     val selectedGameType: GameType? = null,
     val sittingOutPlayerId: Long? = null,
+    val sittingOutPlayerIds: Set<Long> = emptySet(),
     val declarerId: Long? = null,
     val partnerId: Long? = null,
     val result: RoundResult? = null,
@@ -58,6 +59,7 @@ data class RecordRoundState(
     val ramschJungfrauPlayerIds: Set<Long> = emptySet(),
     val ramschKlopfenPlayerIds: Set<Long> = emptySet(),
     val previewValuePts: Int = 0,
+    val isSaving: Boolean = false,
     val isSaved: Boolean = false,
 ) {
     // Single source of truth: every grouping is derived from allModifiers via Modifier.kind
@@ -99,10 +101,18 @@ data class RecordRoundState(
     // The selected player is the loser, or the winner when Durchmarsch is on —
     // the two selections must never clear each other.
     fun withRamschLoser(playerId: Long): RecordRoundState =
-        copy(ramschLoserId = playerId)
+        copy(
+            ramschLoserId = playerId,
+            ramschJungfrauPlayerIds = ramschJungfrauPlayerIds - playerId,
+        )
 
-    fun withDurchmarschToggled(): RecordRoundState =
-        copy(isDurchmarsch = !isDurchmarsch)
+    fun withDurchmarschToggled(): RecordRoundState {
+        val next = !isDurchmarsch
+        return copy(
+            isDurchmarsch = next,
+            ramschJungfrauPlayerIds = if (next) emptySet() else ramschJungfrauPlayerIds,
+        )
+    }
 
     fun cleared(): RecordRoundState = RecordRoundState(
         session = session,
@@ -126,6 +136,10 @@ class RecordRoundViewModel(
     val state = _state.asStateFlow()
 
     init {
+        loadSessionData()
+    }
+
+    private fun loadSessionData() {
         viewModelScope.launch {
             val session = sessionRepository.getById(sessionId)
             val activePlayers = sessionRepository.getActivePlayers(sessionId)
@@ -148,29 +162,43 @@ class RecordRoundViewModel(
         }
     }
 
+    private fun suggestedSittingOutIds(activePlayers: List<SessionPlayer>, currentDealerSeat: Int): Set<Long> {
+        val needSitOut = (activePlayers.size - 4).coerceAtLeast(0)
+        if (needSitOut == 0) return emptySet()
+        val ordered = activePlayers.sortedBy { it.seatOrder }
+        val seats = ordered.map { it.seatOrder }
+        val startSeat = resolveDealerSeat(seats, currentDealerSeat)
+        val startIdx = ordered.indexOfFirst { it.seatOrder == startSeat }.coerceAtLeast(0)
+        return (0 until needSitOut)
+            .map { offset -> ordered[(startIdx + offset) % ordered.size].playerId }
+            .toSet()
+    }
+
     fun selectGameType(gameType: GameType) {
         val activePlayers = _state.value.activePlayers
         val session = _state.value.session
-        val is5Player = activePlayers.size >= 5
+        val needSitOut = (activePlayers.size - 4).coerceAtLeast(0)
         val isRamsch = gameType.category == GameCategory.RAMSCH
 
-        if (is5Player) {
-            val dealerSeat = resolveDealerSeat(activePlayers.map { it.seatOrder }, session?.currentDealerSeat ?: 0)
-            val suggestedSittingOut = activePlayers.find { it.seatOrder == dealerSeat }?.playerId
+        if (needSitOut > 0) {
+            val suggestedSet = suggestedSittingOutIds(activePlayers, session?.currentDealerSeat ?: 0)
+            val suggestedPrimary = suggestedSet.firstOrNull()
             _state.update { s ->
-                s.copy(
+                s.cleared().copy(
                     selectedGameType = gameType,
-                    step = RecordRoundStep.SittingOutStep(suggestedSittingOut),
-                    sittingOutPlayerId = suggestedSittingOut,
-                    playingPlayers = activePlayers.filter { it.playerId != suggestedSittingOut },
+                    step = RecordRoundStep.SittingOutStep(suggestedPrimary),
+                    sittingOutPlayerId = suggestedPrimary,
+                    sittingOutPlayerIds = suggestedSet,
+                    playingPlayers = activePlayers.filter { it.playerId !in suggestedSet },
                 )
             }
         } else {
             _state.update { s ->
-                s.copy(
+                s.cleared().copy(
                     selectedGameType = gameType,
                     step = if (isRamsch) RecordRoundStep.RamschResultStep else RecordRoundStep.DeclarerStep,
                     sittingOutPlayerId = null,
+                    sittingOutPlayerIds = emptySet(),
                     playingPlayers = activePlayers,
                 )
             }
@@ -180,14 +208,70 @@ class RecordRoundViewModel(
 
     fun selectSittingOut(playerId: Long) {
         val activePlayers = _state.value.activePlayers
+        val needSitOut = (activePlayers.size - 4).coerceAtLeast(1)
         val isRamsch = _state.value.selectedGameType?.category == GameCategory.RAMSCH
+        if (needSitOut == 1) {
+            val sitOut = setOf(playerId)
+            _state.update { s ->
+                s.copy(
+                    sittingOutPlayerId = playerId,
+                    sittingOutPlayerIds = sitOut,
+                    playingPlayers = activePlayers.filter { it.playerId !in sitOut },
+                    declarerId = null,
+                    partnerId = null,
+                    result = null,
+                    ramschLoserId = null,
+                    isDurchmarsch = false,
+                    ramschContraPlayerIds = emptySet(),
+                    ramschJungfrauPlayerIds = emptySet(),
+                    ramschKlopfenPlayerIds = emptySet(),
+                    step = if (isRamsch) RecordRoundStep.RamschResultStep else RecordRoundStep.DeclarerStep,
+                )
+            }
+            recalculatePreview()
+        } else {
+            toggleSittingOut(playerId)
+        }
+    }
+
+    fun toggleSittingOut(playerId: Long) {
+        val activePlayers = _state.value.activePlayers
+        val needSitOut = (activePlayers.size - 4).coerceAtLeast(1)
         _state.update { s ->
+            val next = s.sittingOutPlayerIds.toMutableSet()
+            if (playerId in next) {
+                next.remove(playerId)
+            } else if (next.size < needSitOut) {
+                next.add(playerId)
+            }
             s.copy(
-                sittingOutPlayerId = playerId,
-                playingPlayers = activePlayers.filter { it.playerId != playerId },
+                sittingOutPlayerIds = next,
+                sittingOutPlayerId = next.firstOrNull(),
+                playingPlayers = activePlayers.filter { it.playerId !in next },
+                declarerId = null,
+                partnerId = null,
+                result = null,
+                ramschLoserId = null,
+                isDurchmarsch = false,
+                ramschContraPlayerIds = emptySet(),
+                ramschJungfrauPlayerIds = emptySet(),
+                ramschKlopfenPlayerIds = emptySet(),
+            )
+        }
+    }
+
+    fun confirmSittingOut() {
+        val s = _state.value
+        val needSitOut = (s.activePlayers.size - 4).coerceAtLeast(0)
+        if (s.sittingOutPlayerIds.size != needSitOut) return
+        val isRamsch = s.selectedGameType?.category == GameCategory.RAMSCH
+        _state.update { cur ->
+            cur.copy(
+                playingPlayers = cur.activePlayers.filter { it.playerId !in cur.sittingOutPlayerIds },
                 step = if (isRamsch) RecordRoundStep.RamschResultStep else RecordRoundStep.DeclarerStep,
             )
         }
+        recalculatePreview()
     }
 
     fun selectDeclarer(playerId: Long) {
@@ -263,8 +347,16 @@ class RecordRoundViewModel(
 
     fun toggleRamschJungfrau(playerId: Long) {
         _state.update { s ->
+            if (s.isDurchmarsch || playerId == s.ramschLoserId) return@update s
             val set = s.ramschJungfrauPlayerIds.toMutableSet()
-            if (playerId in set) set.remove(playerId) else set.add(playerId)
+            if (playerId in set) {
+                set.remove(playerId)
+            } else {
+                val maxJungfrauen = (s.playingPlayers.size - 1).coerceAtLeast(0)
+                if (set.size < maxJungfrauen) {
+                    set.add(playerId)
+                }
+            }
             s.copy(ramschJungfrauPlayerIds = set)
         }
         recalculatePreview()
@@ -291,6 +383,7 @@ class RecordRoundViewModel(
 
     fun reset() {
         _state.update { s -> s.cleared() }
+        loadSessionData()
     }
 
     fun goBack() {
@@ -315,106 +408,137 @@ class RecordRoundViewModel(
             }
             RecordRoundStep.GameTypeStep -> RecordRoundStep.GameTypeStep
         }
+        val clearingResult = newStep != RecordRoundStep.ResultStep && newStep != RecordRoundStep.RamschResultStep
+        val clearingDeclarer = newStep == RecordRoundStep.GameTypeStep || newStep is RecordRoundStep.SittingOutStep
         _state.update { s ->
             s.copy(
                 step = newStep,
-                declarerId = if (newStep == RecordRoundStep.GameTypeStep || newStep is RecordRoundStep.SittingOutStep) null else s.declarerId,
-                partnerId = if (newStep == RecordRoundStep.GameTypeStep || newStep is RecordRoundStep.SittingOutStep || newStep == RecordRoundStep.DeclarerStep) null else s.partnerId,
-                result = if (newStep != RecordRoundStep.ResultStep && newStep != RecordRoundStep.RamschResultStep) null else s.result,
+                declarerId = if (clearingDeclarer) null else s.declarerId,
+                partnerId = if (clearingDeclarer || newStep == RecordRoundStep.DeclarerStep) null else s.partnerId,
+                result = if (clearingResult) null else s.result,
+                laufende = if (clearingResult) 0 else s.laufende,
+                appliedModifierIds = if (clearingResult) emptySet() else s.appliedModifierIds,
+                ramschLoserId = if (clearingResult) null else s.ramschLoserId,
+                isDurchmarsch = if (clearingResult) false else s.isDurchmarsch,
+                ramschContraPlayerIds = if (clearingResult) emptySet() else s.ramschContraPlayerIds,
+                ramschJungfrauPlayerIds = if (clearingResult) emptySet() else s.ramschJungfrauPlayerIds,
+                ramschKlopfenPlayerIds = if (clearingResult) emptySet() else s.ramschKlopfenPlayerIds,
             )
         }
     }
 
     fun confirm() {
         val s = _state.value
+        if (s.isSaving || s.isSaved) return
         val gameType = s.selectedGameType ?: return
         val config = s.config ?: return
         val playingPlayers = s.playingPlayers
         val playerIds = playingPlayers.map { it.playerId }
-        val appliedModifiers = s.getAppliedModifiers()
+        val playerIdSet = playerIds.toSet()
+
+        if (gameType.category == GameCategory.SAUSPIEL && playerIds.size != 4) return
+
+        val isRamsch = gameType.category == GameCategory.RAMSCH
+        val appliedModifiers = if (gameType.isSie || isRamsch) emptyList() else s.getAppliedModifiers()
+        val effectiveLaufende = if (gameType.isSie || isRamsch) 0 else s.laufende
+        val effectiveDurchmarsch = if (isRamsch) s.isDurchmarsch else false
+        val effectiveContra = if (isRamsch) s.ramschContraPlayerIds.intersect(playerIdSet) else emptySet()
+        val effectiveJungfrau = if (isRamsch && !effectiveDurchmarsch) {
+            s.ramschJungfrauPlayerIds.intersect(playerIdSet) - setOfNotNull(s.ramschLoserId)
+        } else emptySet()
+        val effectiveKlopfen = if (isRamsch) s.ramschKlopfenPlayerIds.intersect(playerIdSet) else emptySet()
+
+        val calculation = when {
+            gameType.isSie -> {
+                val declarerId = s.declarerId?.takeIf { it in playerIdSet } ?: return
+                ScoreCalculator.calculate(
+                    RoundInput.Sie(
+                        gameType = gameType,
+                        config = config,
+                        declarerId = declarerId,
+                        playerIds = playerIds,
+                    )
+                )
+            }
+            isRamsch -> {
+                val loserId = s.ramschLoserId?.takeIf { it in playerIdSet } ?: return
+                ScoreCalculator.calculate(
+                    RoundInput.Ramsch(
+                        gameType = gameType,
+                        config = config,
+                        playerIds = playerIds,
+                        loserId = loserId,
+                        isDurchmarsch = effectiveDurchmarsch,
+                        contraPlayerIds = effectiveContra,
+                        jungfrauPlayerIds = effectiveJungfrau,
+                        klopfenPlayerIds = effectiveKlopfen,
+                    )
+                )
+            }
+            else -> {
+                val declarerId = s.declarerId?.takeIf { it in playerIdSet } ?: return
+                val result = s.result ?: return
+                if (gameType.category == GameCategory.SAUSPIEL) {
+                    val partner = s.partnerId
+                    if (partner == null || partner !in playerIdSet || partner == declarerId) return
+                }
+                ScoreCalculator.calculate(
+                    RoundInput.Normal(
+                        gameType = gameType,
+                        config = config,
+                        declarerId = declarerId,
+                        partnerId = if (gameType.category == GameCategory.SAUSPIEL) s.partnerId else null,
+                        playerIds = playerIds,
+                        result = result,
+                        laufende = effectiveLaufende,
+                        appliedModifiers = appliedModifiers,
+                    )
+                )
+            }
+        }
+
+        _state.update { it.copy(isSaving = true) }
 
         viewModelScope.launch {
-            val calculation = when {
-                gameType.isSie -> {
-                    val declarerId = s.declarerId ?: return@launch
-                    ScoreCalculator.calculate(
-                        RoundInput.Sie(
-                            gameType = gameType,
-                            config = config,
-                            declarerId = declarerId,
-                            playerIds = playerIds,
-                        )
-                    )
-                }
-                gameType.category == GameCategory.RAMSCH -> {
-                    val loserId = s.ramschLoserId ?: return@launch
-                    ScoreCalculator.calculate(
-                        RoundInput.Ramsch(
-                            gameType = gameType,
-                            config = config,
-                            playerIds = playerIds,
-                            loserId = loserId,
-                            isDurchmarsch = s.isDurchmarsch,
-                            contraPlayerIds = s.ramschContraPlayerIds,
-                            jungfrauPlayerIds = s.ramschJungfrauPlayerIds,
-                            klopfenPlayerIds = s.ramschKlopfenPlayerIds,
-                        )
-                    )
-                }
-                else -> {
-                    val declarerId = s.declarerId ?: return@launch
-                    val result = s.result ?: return@launch
-                    ScoreCalculator.calculate(
-                        RoundInput.Normal(
-                            gameType = gameType,
-                            config = config,
-                            declarerId = declarerId,
-                            partnerId = s.partnerId,
-                            playerIds = playerIds,
-                            result = result,
-                            laufende = s.laufende,
-                            appliedModifiers = appliedModifiers,
-                        )
-                    )
-                }
+            try {
+                val result = if (gameType.isSie || isRamsch) RoundResult.WIN else (s.result ?: RoundResult.WIN)
+                val session = s.session
+                val nextSeat = if (session != null && s.activePlayers.size >= 5) {
+                    nextDealerSeat(s.activePlayers.map { it.seatOrder }, session.currentDealerSeat)
+                } else null
+
+                val round = Round(
+                    sessionId = sessionId,
+                    gameTypeId = gameType.id,
+                    gameTypeName = gameType.name,
+                    gameCategory = gameType.category,
+                    // For Ramsch this is the loser — or the winner when isDurchmarsch is set
+                    declarerId = if (isRamsch) s.ramschLoserId else s.declarerId,
+                    partnerId = if (gameType.category == GameCategory.SAUSPIEL) s.partnerId else null,
+                    sittingOutPlayerId = s.sittingOutPlayerIds.firstOrNull(),
+                    result = result,
+                    isDurchmarsch = effectiveDurchmarsch,
+                    laufende = effectiveLaufende,
+                    appliedModifiers = appliedModifiers,
+                    valuePts = calculation.valuePts,
+                    dealerSeat = session?.currentDealerSeat ?: 0,
+                )
+
+                // Balances and dealer seat advance are applied inside the same transaction as the round insert
+                roundRepository.insert(
+                    round = round,
+                    payments = calculation.payments,
+                    appliedModifiers = appliedModifiers,
+                    ramschContraPlayerIds = effectiveContra,
+                    ramschJungfrauPlayerIds = effectiveJungfrau,
+                    ramschKlopfenPlayerIds = effectiveKlopfen,
+                    nextDealerSeat = nextSeat,
+                )
+
+                _state.update { it.copy(isSaving = false, isSaved = true) }
+            } catch (e: Exception) {
+                _state.update { it.copy(isSaving = false) }
             }
-
-            val result = if (gameType.isSie) RoundResult.WIN else (s.result ?: RoundResult.WIN)
-
-            val round = Round(
-                sessionId = sessionId,
-                gameTypeId = gameType.id,
-                gameTypeName = gameType.name,
-                gameCategory = gameType.category,
-                // For Ramsch this is the loser — or the winner when isDurchmarsch is set
-                declarerId = if (gameType.category == GameCategory.RAMSCH) s.ramschLoserId else s.declarerId,
-                partnerId = s.partnerId,
-                sittingOutPlayerId = s.sittingOutPlayerId,
-                result = result,
-                isDurchmarsch = s.isDurchmarsch,
-                laufende = s.laufende,
-                appliedModifiers = appliedModifiers,
-                valuePts = calculation.valuePts,
-                dealerSeat = s.session?.currentDealerSeat ?: 0,
-            )
-
-            // Balances are applied inside the same transaction as the round insert
-            roundRepository.insert(
-                round = round,
-                payments = calculation.payments,
-                appliedModifiers = appliedModifiers,
-                ramschContraPlayerIds = s.ramschContraPlayerIds,
-                ramschJungfrauPlayerIds = s.ramschJungfrauPlayerIds,
-                ramschKlopfenPlayerIds = s.ramschKlopfenPlayerIds,
-            )
-
-            val session = s.session
-            if (session != null && s.activePlayers.size >= 5) {
-                val nextSeat = nextDealerSeat(s.activePlayers.map { it.seatOrder }, session.currentDealerSeat)
-                sessionRepository.updateDealerSeat(sessionId, nextSeat)
-            }
-
-            _state.update { it.copy(isSaved = true) }
         }
     }
 

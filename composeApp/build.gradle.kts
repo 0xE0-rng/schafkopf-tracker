@@ -12,7 +12,7 @@ plugins {
 }
 
 // Single source of truth for the app version: also written into the generated BuildInfo.kt
-val appVersionName = "0.1.0"
+val appVersionName = "0.2.0"
 
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outputDir = layout.buildDirectory.dir("generated/buildInfo")
@@ -106,6 +106,7 @@ kotlin {
 
         iosMain.dependencies {
             implementation(libs.sqldelight.native.driver)
+            implementation(libs.sqldelight.async.extensions)
         }
 
         wasmJsMain.dependencies {
@@ -122,13 +123,14 @@ android {
         applicationId = "eu.neondrift.schafkopf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = appVersionName
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

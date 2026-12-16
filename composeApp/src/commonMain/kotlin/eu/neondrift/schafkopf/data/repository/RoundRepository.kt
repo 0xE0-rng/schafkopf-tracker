@@ -62,6 +62,7 @@ class RoundRepository(private val db: SchafkopfDatabase) {
         ramschContraPlayerIds: Set<Long> = emptySet(),
         ramschJungfrauPlayerIds: Set<Long> = emptySet(),
         ramschKlopfenPlayerIds: Set<Long> = emptySet(),
+        nextDealerSeat: Int? = null,
     ): Long = withContext(Dispatchers.IO) {
         db.transactionWithResult {
             db.schafkopfQueries.insertRound(
@@ -109,6 +110,10 @@ class RoundRepository(private val db: SchafkopfDatabase) {
 
             for (playerId in ramschKlopfenPlayerIds) {
                 db.schafkopfQueries.insertRamschKlopfenPlayer(roundId, playerId)
+            }
+
+            if (nextDealerSeat != null) {
+                db.schafkopfQueries.updateDealerSeat(nextDealerSeat.toLong(), round.sessionId)
             }
 
             roundId

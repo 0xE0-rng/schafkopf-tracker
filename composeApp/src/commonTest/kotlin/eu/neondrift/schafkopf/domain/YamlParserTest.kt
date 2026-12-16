@@ -175,4 +175,59 @@ class YamlParserTest {
         assertEquals(99L, result.config.id)
         assertEquals(99L, result.gameTypes[0].configId)
     }
+
+    @Test
+    fun rejectsInvalidEnumOrEffectInsteadOfCoercing() {
+        val badCategory = """
+            name: Test
+            game_types:
+              - name: Sauspiel
+                category: sauspiel
+                base_value_pts: 10
+                enabled: true
+        """.trimIndent()
+        assertNull(parseRulesetYaml(badCategory, configId = 1L))
+
+        val badEffect = """
+            name: Test
+            modifiers:
+              - name: Kontra
+                effect: mult(2)
+                enabled: true
+            game_types:
+              - name: Sauspiel
+                category: SAUSPIEL
+                base_value_pts: 10
+                enabled: true
+        """.trimIndent()
+        assertNull(parseRulesetYaml(badEffect, configId = 1L))
+    }
+
+    @Test
+    fun parsesModifierRequiresAndComments() {
+        val yaml = """
+            # Kommentar
+            name: "Standard"
+            modifiers:
+              - name: Kontra
+                effect: multiply(2)
+                display: always
+                enabled: true
+              - name: Re
+                effect: multiply(2)
+                display: always
+                requires: Kontra
+                enabled: true
+            game_types:
+              - name: Sauspiel
+                category: SAUSPIEL
+                base_value_pts: 10 # Punkte
+                enabled: true
+        """.trimIndent()
+        val parsed = parseRulesetYaml(yaml, configId = 1L)
+        assertNotNull(parsed)
+        assertEquals("Standard", parsed.config.name)
+        assertEquals(10, parsed.gameTypes[0].baseValuePts)
+        assertEquals("Kontra", parsed.modifierRequirements["Re"])
+    }
 }

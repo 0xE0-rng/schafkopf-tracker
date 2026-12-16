@@ -62,8 +62,11 @@ class PlayerDetailViewModel(
     }
 
     fun rename(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
         viewModelScope.launch {
-            playerRepository.rename(playerId, name)
+            if (playerRepository.existsByName(trimmed, excludePlayerId = playerId)) return@launch
+            playerRepository.rename(playerId, trimmed)
             val player = playerRepository.getById(playerId)
             _state.update { it.copy(player = player) }
         }

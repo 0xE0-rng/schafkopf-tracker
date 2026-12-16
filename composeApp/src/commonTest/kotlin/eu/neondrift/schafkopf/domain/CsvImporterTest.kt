@@ -44,4 +44,45 @@ class CsvImporterTest {
         assertEquals(2, parsed.rounds.size)
         assertNull(parsed.rounds[0].date)
     }
+
+    @Test
+    fun skipsBlankPaymentCellsForSittingOutPlayers() {
+        val fivePlayerCsv = """
+            Spiel,Datum,Spieltyp,Ansager,Partner,Ergebnis,Wert,"Anna","Bert","Carl","Dora","Emil"
+            1,5.3.2026,"Sauspiel","Anna","Bert",WIN,20,+20,+20,-20,-20,
+        """.trimIndent()
+        val parsed = CsvImporter.parse(fivePlayerCsv)
+        assertNotNull(parsed)
+        val payments = parsed.rounds[0].payments
+        assertEquals(4, payments.size)
+        assertEquals(false, "Emil" in payments)
+    }
+
+    @Test
+    fun roundTripsEmbeddedQuotesInPlayerNames() {
+        val quotedCsv = listOf(
+            "Spiel,Datum,Spieltyp,Ansager,Partner,Ergebnis,Wert,\"Sepp \"\"Fuchs\"\"\",\"Bert\",\"Carl\",\"Dora\"",
+            "1,5.3.2026,\"Sauspiel\",\"Sepp \"\"Fuchs\"\"\",\"Bert\",WIN,10,+10,+10,-10,-10",
+        ).joinToString("\n")
+        val parsed = CsvImporter.parse(quotedCsv)
+        assertNotNull(parsed)
+        assertEquals("Sepp \"Fuchs\"", parsed.playerNames[0])
+        assertEquals("Sepp \"Fuchs\"", parsed.rounds[0].declarerName)
+        assertEquals(10, parsed.rounds[0].payments["Sepp \"Fuchs\""])
+    }
+
+    @Test
+    fun rejectsDuplicateOrCaseCollidingPlayersAndNonZeroSumRows() {
+        val dupCsv = """
+            Spiel,Datum,Spieltyp,Ansager,Partner,Ergebnis,Wert,"Anna","anna","Carl","Dora"
+            1,5.3.2026,"Sauspiel","Anna","anna",WIN,10,+10,+10,-10,-10
+        """.trimIndent()
+        assertNull(CsvImporter.parse(dupCsv))
+
+        val badPaymentCsv = """
+            Spiel,Datum,Spieltyp,Ansager,Partner,Ergebnis,Wert,"Anna","Bert","Carl","Dora"
+            1,5.3.2026,"Sauspiel","Anna","Bert",WIN,10,+10,abc,-10,-10
+        """.trimIndent()
+        assertNull(CsvImporter.parse(badPaymentCsv))
+    }
 }

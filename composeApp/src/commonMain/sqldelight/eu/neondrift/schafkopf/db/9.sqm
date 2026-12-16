@@ -1,0 +1,12 @@
+-- Deduplicate any legacy duplicate (session_id, player_id) rows before enforcing uniqueness
+DELETE FROM session_player
+WHERE id NOT IN (
+    SELECT MIN(id) FROM session_player GROUP BY session_id, player_id
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_player_unique ON session_player(session_id, player_id);
+CREATE INDEX IF NOT EXISTS idx_session_player_player ON session_player(player_id);
+CREATE INDEX IF NOT EXISTS idx_round_session_played ON round(session_id, played_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_round_payment_player ON round_payment(player_id);
+CREATE INDEX IF NOT EXISTS idx_game_type_config ON game_type(config_id);
+CREATE INDEX IF NOT EXISTS idx_modifier_config ON modifier(config_id);

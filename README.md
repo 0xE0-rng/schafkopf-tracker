@@ -37,4 +37,4 @@ Installation per ADB: `adb install -r composeApp-debug.apk`
 
 ## Releases
 
-Fertige APKs liegen unter [Releases](../../releases).
+Fertige APKs liegen unter [Releases](https://github.com/0xE0-rng/schafkopf-tracker/releases).

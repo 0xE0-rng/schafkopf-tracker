@@ -37,7 +37,7 @@ class PlayerListViewModel(
 
     fun renamePlayer(id: Long, name: String) {
         viewModelScope.launch {
-            if (playerRepository.existsByName(name)) {
+            if (playerRepository.existsByName(name, excludePlayerId = id)) {
                 _duplicateNameError.update { name }
             } else {
                 playerRepository.rename(id, name)

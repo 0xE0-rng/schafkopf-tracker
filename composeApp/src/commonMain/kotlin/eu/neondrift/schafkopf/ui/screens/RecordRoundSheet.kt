@@ -119,14 +119,17 @@ fun RecordRoundSheet(
                     is RecordRoundStep.SittingOutStep -> SittingOutStepContent(
                         players = state.activePlayers,
                         suggestedId = step.suggestedId,
-                        selectedId = state.sittingOutPlayerId,
-                        onSelect = viewModel::selectSittingOut,
+                        selectedIds = state.sittingOutPlayerIds,
+                        onSelectSingle = viewModel::selectSittingOut,
+                        onToggleMulti = viewModel::toggleSittingOut,
+                        onConfirmMulti = viewModel::confirmSittingOut,
                     )
                     RecordRoundStep.DeclarerStep -> DeclarerStepContent(
                         players = state.playingPlayers,
                         declarerId = state.declarerId,
                         partnerId = state.partnerId,
                         gameType = state.selectedGameType,
+                        isSaving = state.isSaving,
                         onSelectDeclarer = viewModel::selectDeclarer,
                         onSelectPartner = viewModel::selectPartner,
                     )
@@ -140,6 +143,7 @@ fun RecordRoundSheet(
                         appliedModifierIds = state.appliedModifierIds,
                         minLaufende = state.selectedGameType?.minLaufende ?: 3,
                         previewValuePts = state.previewValuePts,
+                        isSaving = state.isSaving,
                         onSelectResult = viewModel::selectResult,
                         onSetLaufende = viewModel::setLaufende,
                         onToggleModifier = viewModel::toggleModifier,
@@ -152,9 +156,10 @@ fun RecordRoundSheet(
                         contraPlayerIds = state.ramschContraPlayerIds,
                         jungfrauPlayerIds = state.ramschJungfrauPlayerIds,
                         klopfenPlayerIds = state.ramschKlopfenPlayerIds,
-                        jungfrauEnabled = state.config?.ramschJungfrauEnabled ?: false,
-                        contraType = state.config?.ramschContraType?.name ?: "NONE",
+                        jungfrauEnabled = state.selectedGameType?.ramschJungfrauEnabled ?: false,
+                        contraType = state.selectedGameType?.ramschContraType?.name ?: "NONE",
                         previewValuePts = state.previewValuePts,
+                        isSaving = state.isSaving,
                         onSetLoser = viewModel::setRamschLoser,
                         onToggleDurchmarsch = viewModel::toggleDurchmarsch,
                         onToggleContra = viewModel::toggleRamschContra,
@@ -206,40 +211,72 @@ private fun GameTypeStepContent(
 private fun SittingOutStepContent(
     players: List<SessionPlayer>,
     suggestedId: Long?,
-    selectedId: Long?,
-    onSelect: (Long) -> Unit,
+    selectedIds: Set<Long>,
+    onSelectSingle: (Long) -> Unit,
+    onToggleMulti: (Long) -> Unit,
+    onConfirmMulti: () -> Unit,
 ) {
-    val currentId = selectedId ?: suggestedId
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val selected = players.find { it.playerId == currentId }
-        if (selected != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Sitzt aus:", style = MaterialTheme.typography.labelMedium)
-                    Text(selected.playerName, style = MaterialTheme.typography.headlineSmall)
+    val needSitOut = (players.size - 4).coerceAtLeast(1)
+    if (needSitOut == 1) {
+        val currentId = selectedIds.firstOrNull() ?: suggestedId
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val selected = players.find { it.playerId == currentId }
+            if (selected != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Sitzt aus:", style = MaterialTheme.typography.labelMedium)
+                        Text(selected.playerName, style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+                Button(
+                    onClick = { onSelectSingle(selected.playerId) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Weiter mit ${selected.playerName}")
+                }
+            }
+            Text("Ändern:", style = MaterialTheme.typography.labelMedium)
+            players.forEach { player ->
+                OutlinedButton(
+                    onClick = { onSelectSingle(player.playerId) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (player.playerId == currentId)
+                        ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    else
+                        ButtonDefaults.outlinedButtonColors(),
+                ) {
+                    Text(player.playerName)
+                }
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "$needSitOut Spieler sitzen aus (${selectedIds.size}/$needSitOut gewählt):",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            players.forEach { player ->
+                val isSelected = player.playerId in selectedIds
+                OutlinedButton(
+                    onClick = { onToggleMulti(player.playerId) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (isSelected)
+                        ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    else
+                        ButtonDefaults.outlinedButtonColors(),
+                ) {
+                    Text(player.playerName)
                 }
             }
             Button(
-                onClick = { onSelect(selected.playerId) },
+                onClick = onConfirmMulti,
                 modifier = Modifier.fillMaxWidth(),
+                enabled = selectedIds.size == needSitOut,
             ) {
-                Text("Weiter mit ${selected.playerName}")
-            }
-        }
-        Text("Ändern:", style = MaterialTheme.typography.labelMedium)
-        players.forEach { player ->
-            OutlinedButton(
-                onClick = { onSelect(player.playerId) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = if (player.playerId == currentId)
-                    ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                else
-                    ButtonDefaults.outlinedButtonColors(),
-            ) {
-                Text(player.playerName)
+                Text("Weiter (4 Spieler)")
             }
         }
     }
@@ -251,6 +288,7 @@ private fun DeclarerStepContent(
     declarerId: Long?,
     partnerId: Long?,
     gameType: GameType?,
+    isSaving: Boolean,
     onSelectDeclarer: (Long) -> Unit,
     onSelectPartner: (Long) -> Unit,
 ) {
@@ -265,7 +303,7 @@ private fun DeclarerStepContent(
 
         players.forEach { player ->
             val isSelected = player.playerId == declarerId || player.playerId == partnerId
-            val isDisabled = isSauspiel && declarerId != null && player.playerId == declarerId
+            val isDisabled = isSaving || (isSauspiel && declarerId != null && player.playerId == declarerId)
 
             Button(
                 onClick = {
@@ -307,6 +345,7 @@ private fun ResultStepContent(
     appliedModifierIds: Set<Long>,
     minLaufende: Int,
     previewValuePts: Int,
+    isSaving: Boolean,
     onSelectResult: (RoundResult) -> Unit,
     onSetLaufende: (Int) -> Unit,
     onToggleModifier: (Long) -> Unit,
@@ -421,7 +460,7 @@ private fun ResultStepContent(
         Button(
             onClick = onConfirm,
             modifier = Modifier.fillMaxWidth(),
-            enabled = result != null,
+            enabled = result != null && !isSaving,
         ) {
             Text("Aufzeichnen")
         }
@@ -457,6 +496,7 @@ private fun RamschResultStepContent(
     jungfrauEnabled: Boolean,
     contraType: String,
     previewValuePts: Int,
+    isSaving: Boolean,
     onSetLoser: (Long) -> Unit,
     onToggleDurchmarsch: () -> Unit,
     onToggleContra: (Long) -> Unit,
@@ -493,9 +533,13 @@ private fun RamschResultStepContent(
                     onClick = { onToggleKlopfen(player.playerId) },
                     label = { Text("🤜 Klopfen") },
                 )
-                if (jungfrauEnabled) {
+                if (jungfrauEnabled && !isDurchmarsch) {
+                    val isLoser = player.playerId == loserId
+                    val isJungfrau = player.playerId in jungfrauPlayerIds
+                    val maxJungfrauen = (players.size - 1).coerceAtLeast(0)
                     FilterChip(
-                        selected = player.playerId in jungfrauPlayerIds,
+                        selected = isJungfrau,
+                        enabled = !isLoser && (isJungfrau || jungfrauPlayerIds.size < maxJungfrauen),
                         onClick = { onToggleJungfrau(player.playerId) },
                         label = { Text("Jungfrau") },
                     )
@@ -526,7 +570,7 @@ private fun RamschResultStepContent(
         Button(
             onClick = onConfirm,
             modifier = Modifier.fillMaxWidth(),
-            enabled = loserId != null,
+            enabled = loserId != null && !isSaving,
         ) {
             Text("Aufzeichnen")
         }

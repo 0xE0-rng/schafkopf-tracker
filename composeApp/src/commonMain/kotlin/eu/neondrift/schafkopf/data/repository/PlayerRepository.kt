@@ -23,8 +23,9 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
         db.schafkopfQueries.selectById(id).executeAsOneOrNull()?.toPlayer()
     }
 
-    suspend fun existsByName(name: String): Boolean = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.selectByName(name).executeAsList().isNotEmpty()
+    suspend fun existsByName(name: String, excludePlayerId: Long? = null): Boolean = withContext(Dispatchers.IO) {
+        db.schafkopfQueries.selectByName(name).executeAsList()
+            .any { it.id != excludePlayerId }
     }
 
     suspend fun getByNameExact(name: String): Player? = withContext(Dispatchers.IO) {
@@ -32,12 +33,17 @@ class PlayerRepository(private val db: SchafkopfDatabase) {
     }
 
     suspend fun insert(name: String): Long = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.insertPlayer(name, Clock.System.now().toEpochMilliseconds())
-        db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        db.transactionWithResult {
+            db.schafkopfQueries.insertPlayer(name, Clock.System.now().toEpochMilliseconds())
+            db.schafkopfQueries.lastInsertRowId().executeAsOne()
+        }
     }
 
     suspend fun rename(playerId: Long, name: String) = withContext(Dispatchers.IO) {
-        db.schafkopfQueries.updatePlayerName(name, playerId)
+        db.transaction {
+            db.schafkopfQueries.updatePlayerName(name, playerId)
+            db.schafkopfQueries.updateSessionPlayerName(name, playerId)
+        }
     }
 
     suspend fun hasGames(id: Long): Boolean = withContext(Dispatchers.IO) {
